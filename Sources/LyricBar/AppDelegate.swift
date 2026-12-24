@@ -10,6 +10,7 @@ import LyricCore
     /// nil in the demo, which caches nothing.
     private let store: LyricsStore?
     private let looks = AlbumLookStore(defaults: .standard)
+    private let beats = MusicBeats()
     private var window: IslandWindow?
     private var stage: StageWindow?
     private var statusItem: NSStatusItem?
@@ -64,6 +65,9 @@ import LyricCore
     private func finishUpdate() {
         model.advance(now: Date())
         window?.sync()
+        // Only dance lyrics move with the beat, so nothing listens for the other styles.
+        beats.update(isNeeded: model.isStageVisible && model.stage.clock.isPlaying && looks.look(for: model.stage.track).motion == .dance,
+                     song: model.stage.track?.key, delay: max(0, -model.globalOffset))
         stage?.keepDisplayOn(StageAwake.keepsDisplayOn(isVisible: model.isStageVisible, state: model.stage, now: Date()))
 
         let next = model.nextUpdate(after: Date())
@@ -81,11 +85,18 @@ import LyricCore
         let actions = StageActions(
             send: { [weak self] in self?.perform($0) },
             resetOffset: { [model] in model.resetOffset(now: Date()) },
-            setMotion: { [model, looks] motion in model.stage.track.map { looks.setMotion(motion, for: $0) } },
+            setMotion: { [weak self, model, looks] motion in
+                model.stage.track.map { looks.setMotion(motion, for: $0) }
+                self?.update(refresh: false)
+            },
             setStrength: { [model, looks] strength in model.stage.track.map { looks.setStrength(strength, for: $0) } },
-            setFont: { [model, looks] font in model.stage.track.map { looks.setFont(font, for: $0) } })
+            setFont: { [model, looks] font in model.stage.track.map { looks.setFont(font, for: $0) } },
+            toggleBeat: { [weak self, beats] in
+                beats.isOn.toggle()
+                self?.update(refresh: false)
+            })
         let screen = StageScreen(state: { [model] in model.stage }, look: { [model, looks] in looks.look(for: model.stage.track) },
-                                 isActive: { [model] in model.isStageVisible }, actions: actions)
+                                 isActive: { [model] in model.isStageVisible }, beats: beats, actions: actions)
         let stage = StageWindow(content: screen) { [weak self] in self?.perform($0) }
         stage.onVisibilityChange = { [weak self] isVisible in
             self?.model.isStageVisible = isVisible

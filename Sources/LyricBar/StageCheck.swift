@@ -53,7 +53,10 @@ import SwiftUI
 
     private func open() {
         let hint = seconds == nil ? "1 Dance pop   2 爵士   3 摇滚   4 民谣   |   5 白   6 黑   7 黑白封面   |   Esc 退出" : ""
-        let content = StageView(state: { [song] in song.state }, look: { [song] in song.look })
+        // An even beat of 122 per minute, so that dance lyrics are measured at their busiest.
+        let since: (Date) -> Double = { $0.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60 / 122) }
+        let beat = StageBeat(pulse: { exp(-since($0) / 0.1) }, light: { exp(-since($0) / 0.18) })
+        let content = StageView(state: { [song] in song.state }, look: { [song] in song.look }, beat: beat)
             .overlay(alignment: .bottom) {
                 Text(hint).font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 8)

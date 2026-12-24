@@ -9,6 +9,7 @@ struct StageActions {
     let setMotion: @MainActor @Sendable (MotionStyle) -> Void
     let setStrength: @MainActor @Sendable (MotionStrength) -> Void
     let setFont: @MainActor @Sendable (StageFont) -> Void
+    let toggleBeat: () -> Void
 }
 
 /// The full-screen picture with a control bar that comes and goes with the pointer.
@@ -16,14 +17,16 @@ struct StageScreen: View {
     let state: () -> StageState
     let look: () -> StageLook
     let isActive: () -> Bool
+    let beats: MusicBeats
     let actions: StageActions
 
     @State private var pointer = PointerActivity()
 
     var body: some View {
         let state = state()
-        StageView(state: self.state, look: look, isActive: isActive) { palette in
-            AnyView(StageControls(state: state, look: look(), palette: palette, actions: actions)
+        StageView(state: self.state, look: look, isActive: isActive,
+                  beat: StageBeat(pulse: { [beats] in beats.follower.pulse(at: $0) }, light: { [beats] in beats.follower.light(at: $0) })) { palette in
+            AnyView(StageControls(state: state, look: look(), palette: palette, followsBeat: beats.isOn, isDeaf: beats.isDeaf, actions: actions)
                 .padding(.bottom, 32)
                 .opacity(pointer.isRecent ? 1 : 0)
                 .allowsHitTesting(pointer.isRecent)
@@ -88,11 +91,33 @@ struct StageControls: View {
     let state: StageState
     let look: StageLook
     let palette: CoverPalette
+    let followsBeat: Bool
+    let isDeaf: Bool
     let actions: StageActions
 
     private var ink: Color { Color(palette.ink) }
 
     var body: some View {
+        VStack(spacing: 10) {
+            if look.motion == .dance, followsBeat, isDeaf {
+                HStack(spacing: 4) {
+                    Text("听不到声音, 可能没有允许录制").font(.system(size: 13)).padding(.leading, 12)
+                    Button("打开系统设置") { NSWorkspace.shared.open(Self.audioSettings) }
+                }
+                .foregroundStyle(ink)
+                .buttonStyle(StageButtonStyle(ink: ink))
+                .padding(5)
+                .background(ink.opacity(0.07), in: .capsule)
+            }
+            bar
+        }
+        .environment(\.colorScheme, palette.isLight ? .light : .dark)
+        .fixedSize()
+    }
+
+    private static let audioSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
+
+    private var bar: some View {
         HStack(spacing: 4) {
             button("backward.fill", "上一首", .player(.previous))
             button(state.clock.isPlaying ? "pause.fill" : "play.fill", state.clock.isPlaying ? "暂停" : "播放", .player(.playPause))
@@ -110,6 +135,16 @@ struct StageControls: View {
                 choice("风格", look.motion, MotionStyle.allCases, \.title, actions.setMotion)
                 choice("档位", look.strength, MotionStrength.allCases, \.title, actions.setStrength)
                 choice("字体", look.font, StageFont.allCases, \.title, actions.setFont)
+                // The other styles have a rhythm of their own.
+                if look.motion == .dance {
+                    Button(action: actions.toggleBeat) {
+                        HStack(spacing: 5) {
+                            Text("跟着鼓点").opacity(0.65)
+                            Text(followsBeat ? "开" : "关")
+                        }
+                    }
+                    .accessibilityLabel("跟着鼓点").accessibilityValue(followsBeat ? "开" : "关")
+                }
             }
             .disabled(state.track == nil)
             divider
@@ -119,8 +154,6 @@ struct StageControls: View {
         .padding(5)
         // Only a hint of a bar, in the colour of the lyrics, so that it belongs to the picture.
         .background(ink.opacity(0.07), in: .capsule)
-        .environment(\.colorScheme, palette.isLight ? .light : .dark)
-        .fixedSize()
     }
 
     private var offsetText: String { state.offset == 0 ? "0 秒" : String(format: "%+.1f 秒", state.offset) }

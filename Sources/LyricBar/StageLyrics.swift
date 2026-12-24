@@ -14,6 +14,7 @@ struct StageLyrics: View {
     let width: CGFloat
     let fontSize: CGFloat
     let isActive: Bool
+    var beat = StageBeat()
 
     @State private var typesetter = StageTypesetter()
     @Environment(\.displayScale) private var displayScale
@@ -23,13 +24,14 @@ struct StageLyrics: View {
         VStack(alignment: .leading, spacing: fontSize * 0.45) {
             TimelineView(.animation(minimumInterval: 1 / 60, paused: !isActive || !state.clock.isPlaying)) { context in
                 let time = state.clock.time(at: context.date)
+                let pulse = look.motion == .dance ? beat.pulse(context.date) : nil
                 ZStack(alignment: .bottomLeading) {
                     Color.clear
-                    if let previous = state.lines.previous { leaving(previous, at: time) }
+                    if let previous = state.lines.previous { leaving(previous, at: time, pulse) }
                     if let current = state.lines.current {
                         let line = typeset(current.text)
                         let timing = LineTiming(line: current, wordCount: line.words.count, style: look.motion)
-                        StageLineView(line: line, motion: motion, palette: palette, time: time, displayScale: displayScale) {
+                        StageLineView(line: line, motion: motion, palette: palette, time: time, displayScale: displayScale, beat: pulse) {
                             (timing.enter($0, at: time), 0)
                         }
                         .accessibilityElement()
@@ -42,13 +44,13 @@ struct StageLyrics: View {
         .frame(width: width, alignment: .leading)
     }
 
-    @ViewBuilder private func leaving(_ previous: TimedLine, at time: TimeInterval) -> some View {
+    @ViewBuilder private func leaving(_ previous: TimedLine, at time: TimeInterval, _ pulse: Double?) -> some View {
         let line = typeset(previous.text)
         let timing = LineTiming(line: previous, wordCount: line.words.count, style: look.motion)
         let current = state.lines.current
         let nextLength = current.flatMap { current in current.end.map { $0 - current.start } }
         if let gone = timing.leaveEnds(nextLength: nextLength), time < gone {
-            StageLineView(line: line, motion: motion, palette: palette, time: time, displayScale: displayScale) {
+            StageLineView(line: line, motion: motion, palette: palette, time: time, displayScale: displayScale, beat: pulse) {
                 (1, timing.leave($0, at: time, nextLength: nextLength))
             }
             .accessibilityHidden(true)

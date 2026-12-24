@@ -6,6 +6,7 @@ struct StageBackground: View {
     let palette: CoverPalette
     let motion: MotionStyle
     let isFlowing: Bool
+    var beat = StageBeat()
 
     @State private var flow = FlowClock()
     @Environment(\.accessibilityReduceMotion) private var isReduced
@@ -21,6 +22,9 @@ struct StageBackground: View {
                         pool(0, at: CGPoint(x: 15 * unit, y: 5 * unit), phase, unit)
                         pool(1, at: CGPoint(x: size.width - 15 * unit, y: 25 * unit), phase, unit)
                         pool(2, at: CGPoint(x: 55 * unit, y: size.height + 15 * unit), phase, unit)
+                        if motion == .dance, !isReduced {
+                            Color.white.opacity(CoverPalette.peakBrightening * beat.light(context.date))
+                        }
                     }
                 }
                 if motion == .rock {

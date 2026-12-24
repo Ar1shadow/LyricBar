@@ -24,5 +24,7 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>用来读取正在播放的歌曲, 以及切歌和暂停.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>用来听 "音乐" 里的鼓点, 让歌词跟着跳. 声音只在这台电脑上分析, 不保存.</string>
 </dict>
 </plist>

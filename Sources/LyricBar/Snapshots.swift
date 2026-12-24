@@ -76,13 +76,13 @@ import SwiftUI
 
     /// Menus are AppKit controls, which only a window can draw.
     private static func writeControls(to directory: URL) async throws {
-        let actions = StageActions(send: { _ in }, resetOffset: {}, setMotion: { _ in }, setStrength: { _ in }, setFont: { _ in })
+        let actions = StageActions(send: { _ in }, resetOffset: {}, setMotion: { _ in }, setStrength: { _ in }, setFont: { _ in }, toggleBeat: {})
         let covers = MotionStyle.allCases.map { ($0, StageSamples.Cover(rawValue: $0.rawValue)!) } + [(.folk, .black), (.folk, .white), (.jazz, .white)]
         for (style, cover) in covers {
             let state = stage(style, StageSamples.lines(style)[1], after: "", at: 3.5, cover: StageSamples.cover(cover))
             let look = StageLook(motion: style, strength: .medium, font: .followStyle)
             let view = NSHostingView(rootView: StageView(state: { state }, look: { look }, controls: { palette in
-                AnyView(StageControls(state: state, look: look, palette: palette, actions: actions).padding(.bottom, 32))
+                AnyView(StageControls(state: state, look: look, palette: palette, followsBeat: true, isDeaf: style == .dance, actions: actions).padding(.bottom, 32))
             }))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 949), styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

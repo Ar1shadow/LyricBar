@@ -7,13 +7,16 @@ struct StageView: View {
     let look: () -> StageLook
     /// False while nobody can see it, which stops all motion.
     let isActive: () -> Bool
+    let beat: StageBeat
     /// Drawn at the bottom in the colours of the cover.
     let controls: (CoverPalette) -> AnyView
 
     @State private var art: Art
 
     init(state: @escaping () -> StageState, look: @escaping () -> StageLook, isActive: @escaping () -> Bool = { true },
+         beat: StageBeat = StageBeat(),
          controls: @escaping (CoverPalette) -> AnyView = { _ in AnyView(EmptyView()) }) {
+        self.beat = beat
         self.controls = controls
         self.state = state
         self.look = look
@@ -26,10 +29,11 @@ struct StageView: View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
-                StageBackground(palette: art.palette, motion: look.motion, isFlowing: isActive && state.clock.isPlaying)
+                StageBackground(palette: art.palette, motion: look.motion, isFlowing: isActive && state.clock.isPlaying, beat: beat)
                 HStack(spacing: size.width * 0.1) {
-                    CoverColumn(art: art, track: state.track, screen: size).frame(width: size.width * 0.28)
-                    LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive)
+                    CoverColumn(art: art, track: state.track, screen: size, isMoving: look.motion == .dance && isActive && state.clock.isPlaying, beat: beat)
+                        .frame(width: size.width * 0.28)
+                    LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive, beat: beat)
                         .frame(width: size.width * 0.52)
                 }
                 .padding(.horizontal, size.width * 0.05)
@@ -72,18 +76,25 @@ private struct CoverColumn: View {
     let art: Art
     let track: Track?
     let screen: CGSize
+    let isMoving: Bool
+    let beat: StageBeat
+
+    @Environment(\.accessibilityReduceMotion) private var isReduced
 
     private var side: CGFloat { min(screen.width * 0.28, screen.height * 0.62) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            picture
-                .frame(width: side, height: side)
-                .clipShape(.rect(cornerRadius: 12))
-                // Keeps a black or white cover apart from a background of the same colour.
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(art.palette.ink).opacity(0.12)) }
-                .shadow(color: .black.opacity(0.35), radius: 30, y: 20)
-                .padding(.bottom, 18)
+            TimelineView(.animation(minimumInterval: 1 / 60, paused: !isMoving || isReduced)) { context in
+                picture
+                    .frame(width: side, height: side)
+                    .clipShape(.rect(cornerRadius: 12))
+                    // Keeps a black or white cover apart from a background of the same colour.
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(art.palette.ink).opacity(0.12)) }
+                    .shadow(color: .black.opacity(0.35), radius: 30, y: 20)
+                    .scaleEffect(isMoving && !isReduced ? 1 + 0.035 * (beat.pulse(context.date) ?? 0) : 1)
+            }
+            .padding(.bottom, 18)
             Text(track?.title ?? "")
                 .font(.system(size: min(max(screen.width * 0.015, 15), 26), weight: .semibold))
             Group {
@@ -116,6 +127,7 @@ private struct LyricColumn: View {
     let palette: CoverPalette
     let screen: CGSize
     let isActive: Bool
+    let beat: StageBeat
 
     /// Rockwell is wide, so it is set a little smaller.
     private var fontSize: CGFloat { screen.width * (look.motion == .rock && look.font == .followStyle ? 0.051 : 0.056) }
@@ -124,7 +136,7 @@ private struct LyricColumn: View {
         ZStack(alignment: .leading) {
             switch state.status {
             case .lyrics:
-                StageLyrics(state: state, look: look, palette: palette, width: screen.width * 0.52, fontSize: fontSize, isActive: isActive)
+                StageLyrics(state: state, look: look, palette: palette, width: screen.width * 0.52, fontSize: fontSize, isActive: isActive, beat: beat)
                     // Puts the bottom of the current line at 64% of the height.
                     .padding(.bottom, max(screen.height * 0.36 - fontSize * 1.75, 0))
             case .titleOnly:
