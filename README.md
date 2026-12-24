@@ -1,0 +1,39 @@
+# LyricBar
+
+在 Mac 刘海处显示 Apple Music 当前歌词. 平时两行, 鼠标停在刘海上会展开, 可以看歌曲信息, 切歌, 暂停, 调歌词快慢.
+
+需要带刘海的 Mac, macOS 26 或更高.
+
+## 安装
+
+需要 Xcode, 并在 Xcode 的设置里登录过 Apple 账号 (用来签名).
+
+```bash
+scripts/build-app.sh --install
+```
+
+软件会装到 `/Applications/LyricBar.app`. 第一次运行时, 系统会询问是否允许控制 "音乐", 请点允许. 软件不会开机自启动.
+
+## 使用
+
+- **换风格**: 菜单栏的音符图标里选默认, 像素或花体.
+- **歌词对不准**: 展开后点 "慢 0.5" 或 "快 0.5", 每首歌单独记住. 点中间的数字归零.
+- **暂时隐藏**: 也在菜单栏图标里.
+
+## 开发
+
+```bash
+swift test
+```
+
+- `LyricBar --demo`: 用自编歌曲演示, 不需要 "音乐".
+- `LyricBar --snapshot <目录>`: 把各种风格和状态画成图片.
+- `LyricBar --probe`: 打印从 "音乐" 读到的内容.
+
+设计, 计划和问题记录在 [docs](docs/ROADMAP.md).
+
+## 来源
+
+- 歌词来自 [LRCLIB](https://lrclib.net). 只发送歌名, 歌手, 专辑和时长. 找到的歌词缓存在 `~/Library/Application Support/LyricBar/lyrics`.
+- 像素字体是 [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font), SIL OFL 1.1, 许可证见 `Support/Fonts/OFL.txt`.
+- 判断全屏用了未公开的系统接口, macOS 更新后可能失效.
