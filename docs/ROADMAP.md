@@ -6,12 +6,11 @@
 
 ## 现在在哪
 
-2026-12-24: 第一版已写好并安装到 `/Applications/LyricBar.app`, 在分支 `feat/first-version`. 65 个自动测试通过, 独立审查发现的重要问题已修. 用户确认动画流畅.
+2026-12-24: 第一版已写好并安装到 `/Applications/LyricBar.app`, 代码在 `main`. 65 个自动测试通过, 独立审查发现的重要问题已修. 用户确认动画流畅.
 
 ## 下一步
 
 1. 用户日常使用, 记下对不准或找不到歌词的歌.
-2. 把 `feat/first-version` 合并到 `main`.
 
 资料: [设计](plans/2026-12-24-lyric-island-design.md), [计划](plans/2026-12-24-lyric-island-plan.md), [问题和决定](notes.md).
 
