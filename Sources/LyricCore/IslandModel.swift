@@ -22,8 +22,10 @@ import Observation
     public private(set) var artwork: Data?
     public private(set) var offset: TimeInterval = 0
     public private(set) var hasLyrics = false
-    /// How long the line now showing lasts, for scrolling lines that do not fit.
-    public private(set) var lineDuration: TimeInterval?
+    /// Song time at which the current line began, which tells repeated lines apart.
+    public private(set) var lineStart: TimeInterval?
+    /// When the next line takes over, for scrolling lines that do not fit.
+    public private(set) var lineEndsAt: Date?
 
     /// Full screen, or no screen with a notch.
     public var isBlocked = false {
@@ -33,8 +35,8 @@ import Observation
         didSet { if isUserHidden != oldValue { update(now: lastNow) } }
     }
 
-    /// Called when lyrics arrive between scheduled updates, so the caller can schedule again.
-    @ObservationIgnored public var onLyricsArrival: (@MainActor () -> Void)?
+    /// Called when `nextUpdate` changes between updates, so the caller can schedule again.
+    @ObservationIgnored public var onScheduleChange: (@MainActor () -> Void)?
 
     @ObservationIgnored private let player: any PlayerSource
     @ObservationIgnored private let lyrics: any LyricsProviding
@@ -49,7 +51,9 @@ import Observation
     @ObservationIgnored private var lyricsRequestedAt = Date.distantPast
     @ObservationIgnored private var pausedAt: Date?
     @ObservationIgnored private var unstableSince: Date?
-    @ObservationIgnored private var refreshCount = 0
+    @ObservationIgnored private var isReading = false
+    /// A refresh that was asked for while the player was still answering the previous one.
+    @ObservationIgnored private var pendingRefresh: Date?
     @ObservationIgnored private var lyricsTask: Task<Void, Never>?
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
 
@@ -59,16 +63,25 @@ import Observation
         self.offsets = offsets
     }
 
-    /// Reads the player once, then updates what is shown.
+    /// Reads the player, then updates what is shown. Never has two reads waiting on a slow player:
+    /// refreshes that come in meanwhile are answered together by one more read.
     public func refresh(now: Date) async {
-        refreshCount += 1
-        let id = refreshCount
-        lastReadAt = now
-        let newReading = await player.read()
-        // A newer refresh has started, and its answer is the one that counts.
-        guard id == refreshCount else { return }
-        apply(newReading, now: now)
-        update(now: now)
+        guard !isReading else {
+            pendingRefresh = now
+            return
+        }
+        isReading = true
+        defer { isReading = false }
+        var startedAt = now
+        while true {
+            lastReadAt = startedAt
+            apply(await player.read(), now: startedAt)
+            // The clock may have moved on while the player was answering.
+            update(now: max(startedAt, lastNow))
+            guard let pending = pendingRefresh else { return }
+            pendingRefresh = nil
+            startedAt = pending
+        }
     }
 
     /// Updates what is shown from the clock alone.
@@ -86,7 +99,10 @@ import Observation
         if isPlaying, let time = lyricTime(at: now), let change = timeline.nextChange(after: time) {
             changes.append(now.addingTimeInterval(change - time))
         }
-        if let change = changes.filter({ $0 > now }).min(), change < refreshAt { return (change, false) }
+        let change = changes.filter { $0 > now }.min()
+        // The read under way ends with a new schedule, so asking for another one now would only spin.
+        if isReading { return (change ?? now.addingTimeInterval(Interval.idle), false) }
+        if let change, change < refreshAt { return (change, false) }
         return (refreshAt, true)
     }
 
@@ -107,6 +123,7 @@ import Observation
         offsets[track.key] = value
         offset = value
         update(now: now)
+        onScheduleChange?()
     }
 
     private func apply(_ newReading: PlayerReading, now: Date) {
@@ -177,8 +194,22 @@ import Observation
                 hasLyrics = true
             }
             update(now: lastNow)
-            onLyricsArrival?()
+            onScheduleChange?()
         }
+    }
+
+    private func updateLineTiming(at time: TimeInterval?, now: Date) {
+        let start = time.flatMap(timeline.currentStart(at:))
+        let end = time.flatMap { time in
+            timeline.nextChange(after: time).map { now.addingTimeInterval($0 - time) }
+        }
+        let isSameEnd = switch (end, lineEndsAt) {
+        case (nil, nil): true
+        case let (end?, old?): abs(end.timeIntervalSince(old)) < Self.clockTolerance
+        default: false
+        }
+        if start != lineStart { lineStart = start }
+        if !isSameEnd { lineEndsAt = end }
     }
 
     private func lyricTime(at now: Date) -> TimeInterval? {
@@ -194,10 +225,8 @@ import Observation
 
         let time = lyricTime(at: now)
         let newFrame = time.map(timeline.frame(at:)) ?? LyricFrame(current: nil, next: nil)
-        if newFrame != frame {
-            frame = newFrame
-            lineDuration = time.flatMap { time in timeline.nextChange(after: time).map { $0 - time } }
-        }
+        if newFrame != frame { frame = newFrame }
+        updateLineTiming(at: time, now: now)
         let newContent = IslandContent.resolve(IslandInput(
             reading: reading, lyrics: lyricsResult, frame: newFrame,
             sinceTrackChange: now.timeIntervalSince(trackChangedAt),

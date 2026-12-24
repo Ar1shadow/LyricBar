@@ -30,7 +30,7 @@ import LyricCore
         window = IslandWindow(model: model, presentation: presentation)
         setUpMenu()
         player.onChange = { [weak self] in self?.update(refresh: true) }
-        model.onLyricsArrival = { [weak self] in self?.update(refresh: false) }
+        model.onScheduleChange = { [weak self] in self?.update(refresh: false) }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in

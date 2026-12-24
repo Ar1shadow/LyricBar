@@ -9,11 +9,12 @@ struct LyricLabel: View {
     let role: LineRole
     let width: CGFloat
     var fit = LineFit.normal
-    var scrollDuration: TimeInterval?
+    /// When a scrolling line has to have reached its end.
+    var scrollEnd: Date?
 
     var body: some View {
         if fit == .scrolling {
-            ScrollingLine(text: text, style: style, role: role, width: width, duration: scrollDuration ?? 5)
+            ScrollingLine(text: text, style: style, role: role, width: width, end: scrollEnd)
         } else {
             LineCanvas(text: text, style: style, role: role, width: width, scale: scale)
         }
@@ -29,7 +30,7 @@ private struct ScrollingLine: View {
     let style: LyricStyle
     let role: LineRole
     let width: CGFloat
-    let duration: TimeInterval
+    let end: Date?
 
     @State private var isAtEnd = false
 
@@ -39,9 +40,12 @@ private struct ScrollingLine: View {
         LineCanvas(text: text, style: style, role: role, width: textWidth, scale: 1)
             .offset(x: isAtEnd ? width - textWidth : 0)
             .frame(width: width, alignment: .leading)
-            .clipped()
+            // Cuts the sides only, because script descenders reach below the line box.
+            .mask { Rectangle().padding(.vertical, -LineCanvas.bleed) }
             .onAppear {
-                withAnimation(.linear(duration: max(duration - 1, 0.5)).delay(0.5)) { isAtEnd = true }
+                // The line may have started a while ago, for example when the island is opened halfway through it.
+                let remaining = end?.timeIntervalSinceNow ?? 5
+                withAnimation(.linear(duration: max(remaining - 1, 0.5)).delay(0.5)) { isAtEnd = true }
             }
             .accessibilityElement()
             .accessibilityLabel(text)
@@ -56,7 +60,7 @@ private struct LineCanvas: View {
     let scale: CGFloat
 
     /// Ascenders and descenders of script fonts reach outside the line box.
-    private static let bleed: CGFloat = 6
+    static let bleed: CGFloat = 6
 
     @Environment(\.displayScale) private var displayScale
 

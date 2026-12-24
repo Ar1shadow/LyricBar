@@ -6,8 +6,16 @@ import Testing
     var reading: PlayerReading = .notRunning
     var onChange: (@MainActor () -> Void)?
     private(set) var commands: [PlayerCommand] = []
+    private(set) var readCount = 0
+    /// Makes reads wait, like Music when it is busy.
+    var isStalled = false
 
-    func read() async -> PlayerReading { reading }
+    func read() async -> PlayerReading {
+        readCount += 1
+        while isStalled { try? await Task.sleep(for: .milliseconds(1)) }
+        return reading
+    }
+
     func send(_ command: PlayerCommand) { commands.append(command) }
     func artwork() async -> Data? { Data([1]) }
 
@@ -215,6 +223,62 @@ actor GatedLyrics: LyricsProviding {
         #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
         model.isBlocked = true
         #expect(model.content == .hidden)
+    }
+
+    @Test func slowPlayerIsAskedOnceAndItsAnswerIsUsed() async {
+        await play(position: 11)
+        let before = player.readCount
+        player.isStalled = true
+        let slow = Task { await model.refresh(now: at(3)) }
+        await eventually { player.readCount == before + 1 }
+        let more = [3.5, 4].map { second in Task { await model.refresh(now: at(second)) } }
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(player.readCount == before + 1)
+        // Nothing to read until the answer arrives, so the caller must not be told to refresh at once.
+        #expect(model.nextUpdate(after: at(6)).needsRefresh == false)
+        #expect(model.nextUpdate(after: at(6)).date > at(6))
+
+        player.set(Self.other, at: at(5))
+        player.isStalled = false
+        await slow.value
+        for task in more { await task.value }
+        #expect(model.track == Self.other)
+        // The refreshes that came in meanwhile are answered by a single extra read.
+        #expect(player.readCount == before + 2)
+    }
+
+    @Test func finishedReadDoesNotTurnTheClockBack() async {
+        await play(position: 17)
+        player.isStalled = true
+        let slow = Task { await model.refresh(now: at(2)) }
+        await Task.yield()
+        model.advance(now: at(3.5))
+        #expect(model.frame.current == "乙")
+        player.isStalled = false
+        await slow.value
+        #expect(model.frame.current == "乙")
+    }
+
+    @Test func changingTheOffsetAsksForANewSchedule() async {
+        await play(position: 11)
+        var calls = 0
+        model.onScheduleChange = { calls += 1 }
+        model.adjustOffset(by: 0.5, now: at(3))
+        #expect(calls == 1)
+    }
+
+    @Test func repeatedLineGetsANewStartAndEnd() async {
+        await lyrics.release("歌一", .found([.init(time: 3, text: "副歌"), .init(time: 8, text: "副歌"), .init(time: 12, text: "尾")]))
+        player.set(Self.song, position: 0, at: at(0))
+        await model.refresh(now: at(0))
+        await eventually { model.hasLyrics }
+        model.advance(now: at(4))
+        #expect(model.lineStart == 3)
+        #expect(model.lineEndsAt == at(8))
+        model.advance(now: at(9))
+        #expect(model.frame.current == "副歌")
+        #expect(model.lineStart == 8)
+        #expect(model.lineEndsAt == at(12))
     }
 
     @Test func loadsArtworkForTheTrack() async {

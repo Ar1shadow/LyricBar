@@ -39,6 +39,14 @@ import Testing
         #expect(timeline.frame(at: 10) == LyricFrame(current: nil, next: "乙"))
     }
 
+    @Test func translationWithTheSameTimestampDoesNotReplaceTheOriginal() {
+        let timeline = LyricTimeline(lines: [
+            .init(time: 1, text: "原文"), .init(time: 1, text: "译文"), .init(time: 5, text: "下一句"),
+        ])
+        #expect(timeline.frame(at: 0) == LyricFrame(current: nil, next: "原文"))
+        #expect(timeline.frame(at: 2) == LyricFrame(current: "原文", next: "下一句"))
+    }
+
     @Test func emptyTimelineHasNoLines() {
         #expect(LyricTimeline(lines: []).frame(at: 3) == LyricFrame(current: nil, next: nil))
     }

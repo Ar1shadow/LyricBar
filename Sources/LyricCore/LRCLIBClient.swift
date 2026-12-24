@@ -64,7 +64,8 @@ public struct LRCLIBClient: Sendable {
         }
         switch response.statusCode {
         case 200: return data
-        case 404: return nil
+        // 400 rejects the track itself, for example one longer than an hour, so asking again cannot help.
+        case 400, 404: return nil
         default: throw URLError(.badServerResponse)
         }
     }

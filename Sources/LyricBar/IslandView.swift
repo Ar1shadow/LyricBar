@@ -87,7 +87,7 @@ private struct RestingIsland: View {
                 info(track.summary, width: width, fit: layout.fit == .scrolling ? .normal : layout.fit)
             case .lyrics(let frame):
                 LyricLines(frame: frame, style: presentation.style, currentRole: .current, nextRole: .next,
-                           width: width, fit: layout.fit, lineDuration: model.lineDuration)
+                           width: width, fit: layout.fit, lineStart: model.lineStart, lineEndsAt: model.lineEndsAt)
             }
         }
         .padding(.top, presentation.notch.height - 1)
@@ -110,23 +110,26 @@ private struct LyricLines: View {
     let nextRole: LineRole
     let width: CGFloat
     let fit: LineFit
-    let lineDuration: TimeInterval?
+    let lineStart: TimeInterval?
+    let lineEndsAt: Date?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            line(frame.current, role: currentRole, fit: fit)
-            line(frame.next, role: nextRole, fit: .normal)
+            line(frame.current, role: currentRole, fit: fit, id: lineStart)
+            line(frame.next, role: nextRole, fit: .normal, id: nil)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: frame)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: lineStart)
     }
 
-    private func line(_ text: String?, role: LineRole, fit: LineFit) -> some View {
+    /// `id` makes a repeated line a new view, so that it scrolls from its beginning again.
+    private func line(_ text: String?, role: LineRole, fit: LineFit, id: TimeInterval?) -> some View {
         ZStack {
             if let text {
-                LyricLabel(text: text, style: style, role: role, width: width, fit: fit, scrollDuration: lineDuration)
-                    .id("\(style.rawValue)|\(text)")
+                LyricLabel(text: text, style: style, role: role, width: width, fit: fit, scrollEnd: lineEndsAt)
+                    .id("\(style.rawValue)|\(id ?? 0)|\(text)")
                     .transition(.asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity))
             }
         }
@@ -188,7 +191,7 @@ private struct ExpandedIsland: View {
         let textWidth = model.frame.current.map { style.width(of: $0, role: .expandedCurrent) } ?? 0
         return LyricLines(frame: model.frame, style: style, currentRole: .expandedCurrent, nextRole: .expandedNext,
                           width: width, fit: .fitting(textWidth, into: width, canShrink: style.canShrink),
-                          lineDuration: model.lineDuration)
+                          lineStart: model.lineStart, lineEndsAt: model.lineEndsAt)
     }
 }
 

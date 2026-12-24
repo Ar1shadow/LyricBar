@@ -21,7 +21,18 @@ public struct LyricTimeline: Equatable, Sendable {
            next.time - lines[blankIndex].time > Self.interludeThreshold {
             return LyricFrame(current: nil, next: next.text)
         }
-        return LyricFrame(current: lines[sungIndex].text, next: next?.text)
+        return LyricFrame(current: original(at: lines[sungIndex].time), next: next?.text)
+    }
+
+    /// When the line that `frame(at:)` calls current began. Tells repeated lines apart.
+    public func currentStart(at time: TimeInterval) -> TimeInterval? {
+        guard frame(at: time).current != nil else { return nil }
+        return lines.last { $0.time <= time && !$0.text.isEmpty }?.time
+    }
+
+    /// Translations often follow the original with the same timestamp. The first one is what is sung.
+    private func original(at time: TimeInterval) -> String? {
+        lines.first { $0.time == time && !$0.text.isEmpty }?.text
     }
 
     public func nextChange(after time: TimeInterval) -> TimeInterval? {

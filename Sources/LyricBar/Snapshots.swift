@@ -22,6 +22,8 @@ import SwiftUI
             }
             let long = "这一句故意写得很长很长用来检查岛先变宽再缩小字号是否正常显示出来"
             rows.append(await island([long, long + long], style: style, expanded: false))
+            let descenders = "Every long yellow evening I keep playing jazzy songs, young and joyfully flying away again"
+            rows.append(await island([descenders, "gyj"], style: style, expanded: false))
             try save(rows, columns: 2, to: folder.appending(path: "\(style.rawValue).png"))
         }
         let states = [

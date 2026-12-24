@@ -58,6 +58,13 @@ import Testing
         #expect(await http.requests.isEmpty)
     }
 
+    @Test func rejectedRequestCountsAsNotFound() async {
+        // LRCLIB answers 400 for tracks over an hour long, and asking again cannot help.
+        let rejected = FakeHTTP.Reply.json("", status: 400)
+        let http = FakeHTTP([rejected, rejected])
+        #expect(await Self.service(http).lyrics(for: Self.track, now: Self.now) == .notFound)
+    }
+
     @Test func cachesFoundForever() async {
         let http = FakeHTTP([.json(Fixture.record())]), directory = temporaryDirectory()
         _ = await Self.service(http, directory: directory).lyrics(for: Self.track, now: Self.now)
