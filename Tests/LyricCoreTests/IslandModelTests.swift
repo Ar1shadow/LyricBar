@@ -1,0 +1,229 @@
+import Foundation
+import Testing
+@testable import LyricCore
+
+@MainActor final class FakePlayer: PlayerSource {
+    var reading: PlayerReading = .notRunning
+    var onChange: (@MainActor () -> Void)?
+    private(set) var commands: [PlayerCommand] = []
+
+    func read() async -> PlayerReading { reading }
+    func send(_ command: PlayerCommand) { commands.append(command) }
+    func artwork() async -> Data? { Data([1]) }
+
+    func set(_ track: Track?, _ state: PlayerState = .playing, position: TimeInterval = 0, at date: Date) {
+        reading = .snapshot(PlayerSnapshot(track: track, state: state, position: position, takenAt: date))
+    }
+}
+
+/// Answers each lookup only when the test releases it.
+actor GatedLyrics: LyricsProviding {
+    private(set) var requested: [String] = []
+    private var waiting: [String: [CheckedContinuation<LyricsResult, Never>]] = [:]
+    private var ready: [String: LyricsResult] = [:]
+
+    func lyrics(for track: Track, now: Date) async -> LyricsResult {
+        requested.append(track.title)
+        if let result = ready[track.title] { return result }
+        return await withCheckedContinuation { waiting[track.title, default: []].append($0) }
+    }
+
+    func release(_ title: String, _ result: LyricsResult) {
+        ready[title] = result
+        waiting.removeValue(forKey: title)?.forEach { $0.resume(returning: result) }
+    }
+}
+
+@MainActor @Suite struct IslandModelTests {
+    let start = Date(timeIntervalSince1970: 1_000_000)
+    let player = FakePlayer()
+    let lyrics = GatedLyrics()
+    let model: IslandModel
+
+    static let song = Track(title: "歌一", artist: "甲", album: "", duration: 200)
+    static let other = Track(title: "歌二", artist: "甲", album: "", duration: 180)
+    static let lines: [LyricLine] = [
+        .init(time: 10, text: "甲"), .init(time: 20, text: "乙"), .init(time: 24, text: ""),
+        .init(time: 27, text: "丙"), .init(time: 30, text: ""), .init(time: 40, text: "丁"), .init(time: 45, text: ""),
+    ]
+
+    init() {
+        let defaults = UserDefaults(suiteName: "LyricBarTests-\(UUID().uuidString)")!
+        model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults))
+    }
+
+    func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+
+    /// Lets work started by the model finish, failing the test if it never does.
+    func eventually(_ condition: () async -> Bool) async {
+        for _ in 0..<2000 {
+            if await condition() { return }
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        Issue.record("condition never became true")
+    }
+
+    /// Plays `song` with its lyrics loaded, read at second 0.
+    func play(position: TimeInterval) async {
+        await lyrics.release("歌一", .found(Self.lines))
+        player.set(Self.song, position: position, at: at(0))
+        await model.refresh(now: at(0))
+        await eventually { model.hasLyrics }
+    }
+
+    @Test func showsTrackInfoThenLyrics() async {
+        await play(position: 11)
+        model.advance(now: at(1))
+        #expect(model.content == .trackInfo(Self.song))
+        model.advance(now: at(2))
+        #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
+    }
+
+    @Test func followsSeekOnRefresh() async {
+        await play(position: 15)
+        player.set(Self.song, position: 41, at: at(3))
+        await model.refresh(now: at(3))
+        #expect(model.content == .lyrics(LyricFrame(current: "丁", next: nil)))
+    }
+
+    @Test func restartsOnRepeatOne() async {
+        await play(position: 41)
+        player.set(Self.song, position: 0, at: at(3))
+        await model.refresh(now: at(3))
+        #expect(model.content == .lyrics(LyricFrame(current: nil, next: "甲")))
+    }
+
+    @Test func tinyClockCorrectionDoesNotFlipTheLineBack() async {
+        await play(position: 18)
+        model.advance(now: at(2.02))
+        #expect(model.frame.current == "乙")
+        player.set(Self.song, position: 19.97, at: at(2.02))
+        await model.refresh(now: at(2.02))
+        #expect(model.frame.current == "乙")
+    }
+
+    @Test func ignoresLateLyricsFromPreviousTrack() async {
+        player.set(Self.song, at: at(0))
+        await model.refresh(now: at(0))
+        await eventually { await lyrics.requested == ["歌一"] }
+        player.set(Self.other, position: 11, at: at(1))
+        await model.refresh(now: at(1))
+        await eventually { await lyrics.requested == ["歌一", "歌二"] }
+        await lyrics.release("歌一", .found(Self.lines))
+        try? await Task.sleep(for: .milliseconds(20))
+        model.advance(now: at(5))
+        #expect(model.content == .trackInfo(Self.other))
+    }
+
+    @Test func hidesWhenMusicQuits() async {
+        await play(position: 11)
+        player.reading = .notRunning
+        await model.refresh(now: at(3))
+        #expect(model.content == .hidden)
+        #expect(model.track == nil)
+    }
+
+    @Test func keepsContentThroughBriefStopOrFailure() async {
+        await play(position: 11)
+        model.advance(now: at(3))
+        for reading in [PlayerReading.unavailable, .snapshot(.init(track: nil, state: .stopped, position: 0, takenAt: at(3)))] {
+            player.set(Self.song, position: 14, at: at(3))
+            await model.refresh(now: at(3))
+            player.reading = reading
+            await model.refresh(now: at(4))
+            #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
+            #expect(model.nextUpdate(after: at(4)).date == at(4.5))
+            await model.refresh(now: at(5.9))
+            #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
+        }
+        await model.refresh(now: at(6))
+        #expect(model.content == .hidden)
+    }
+
+    @Test func retriesFailedLyricsAfter30Seconds() async {
+        await lyrics.release("歌一", .failed)
+        player.set(Self.song, at: at(0))
+        await model.refresh(now: at(0))
+        await eventually { await lyrics.requested.count == 1 }
+        try? await Task.sleep(for: .milliseconds(20))
+        model.advance(now: at(29))
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(await lyrics.requested.count == 1)
+        model.advance(now: at(30))
+        await eventually { await lyrics.requested.count == 2 }
+    }
+
+    @Test func positiveOffsetShowsLyricsEarlierAndIsRemembered() async {
+        await play(position: 6.6)
+        model.advance(now: at(3))
+        #expect(model.frame.current == nil)
+        model.adjustOffset(by: 0.5, now: at(3))
+        #expect(model.frame.current == "甲")
+
+        await lyrics.release("歌二", .notFound)
+        player.set(Self.other, at: at(4))
+        await model.refresh(now: at(4))
+        #expect(model.offset == 0)
+        player.set(Self.song, at: at(5))
+        await model.refresh(now: at(5))
+        #expect(model.offset == 0.5)
+        model.resetOffset(now: at(5))
+        #expect(model.offset == 0)
+    }
+
+    @Test func collapsesThreeSecondsAfterPausingAndReturns() async {
+        await play(position: 11)
+        player.set(Self.song, .paused, position: 13, at: at(3))
+        await model.refresh(now: at(3))
+        #expect(model.isPlaying == false)
+        #expect(model.nextUpdate(after: at(3)).date == at(6))
+        model.advance(now: at(6))
+        #expect(model.content == .collapsed)
+        player.set(Self.song, position: 13, at: at(8))
+        await model.refresh(now: at(8))
+        #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
+    }
+
+    @Test func schedulesTheEarliestUpdate() async {
+        await play(position: 9)
+        // The first line starts at 1 s, before the track info ends and the player is read again at 2 s.
+        #expect(abs(model.nextUpdate(after: at(0)).date.timeIntervalSince(at(1))) < 0.001)
+        #expect(model.nextUpdate(after: at(0)).needsRefresh == false)
+        #expect(model.nextUpdate(after: at(1.5)).date == at(2))
+        #expect(model.nextUpdate(after: at(1.5)).needsRefresh)
+        player.reading = .notRunning
+        await model.refresh(now: at(3))
+        #expect(model.nextUpdate(after: at(3)).date == at(13))
+    }
+
+    @Test func missedNotificationIsCorrected() async {
+        await play(position: 11)
+        await lyrics.release("歌二", .notFound)
+        player.set(Self.other, at: at(2))
+        await model.refresh(now: at(2))
+        #expect(model.track == Self.other)
+        #expect(model.content == .trackInfo(Self.other))
+    }
+
+    @Test func hidingByTheUserTakesEffectAtOnce() async {
+        await play(position: 11)
+        model.advance(now: at(3))
+        model.isUserHidden = true
+        #expect(model.content == .hidden)
+        model.isUserHidden = false
+        #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
+        model.isBlocked = true
+        #expect(model.content == .hidden)
+    }
+
+    @Test func loadsArtworkForTheTrack() async {
+        await play(position: 0)
+        await eventually { model.artwork == Data([1]) }
+    }
+
+    @Test func forwardsCommands() {
+        model.send(.next)
+        #expect(player.commands == [.next])
+    }
+}
