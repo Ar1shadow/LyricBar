@@ -44,8 +44,13 @@ enum LyricStyle: String, CaseIterable {
         }
     }
 
+    /// The pixel font draws curly apostrophes as wide as a Chinese character, which splits words like "s’éveille".
+    func displayed(_ text: String) -> String {
+        self == .pixel ? text.replacing(/[‘’]/, with: "'") : text
+    }
+
     func width(of text: String, role: LineRole) -> CGFloat {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font(role, for: text)]))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: displayed(text), attributes: [.font: font(role, for: text)]))
         return ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
     }
 

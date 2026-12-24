@@ -74,7 +74,7 @@ private struct LineCanvas: View {
         let font = style.font(role, for: text, scale: scale)
         let color = role.isCurrent ? NSColor.white : NSColor(srgbRed: 0x98 / 255, green: 0x98 / 255, blue: 0x9E / 255, alpha: 1)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-        var line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        var line = CTLineCreateWithAttributedString(NSAttributedString(string: style.displayed(text), attributes: attributes))
         if CTLineGetTypographicBounds(line, nil, nil, nil) > size.width + 0.5 {
             let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
             line = CTLineCreateTruncatedLine(line, size.width, .end, ellipsis) ?? line
