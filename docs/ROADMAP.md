@@ -20,7 +20,7 @@
 |---|---|
 | 第一版歌词岛 | 已完成, 试用中 |
 | 小问题 (见 notes 14, 24) | 已修 |
-| 全屏歌词 (可配合黑胶): 左封面右歌词, 背景跟封面变色, 歌词动效按曲风变化 | [设计](plans/2026-12-24-fullscreen-lyrics-design.md)已审查, 待用户确认. 加进 LyricBar. 先做 Apple Music, 黑胶部分等用户有唱机再做. 动效见[样稿](plans/2026-12-24-fullscreen-lyrics-mockups/motion.html) |
+| 全屏歌词 (可配合黑胶): 左封面右歌词, 背景跟封面变色, 歌词动效按曲风变化 | [设计](plans/2026-12-24-fullscreen-lyrics-design.md)已同意, [实现计划](plans/2026-12-24-fullscreen-lyrics-plan.md)待用户确认. 加进 LyricBar. 先做 Apple Music, 黑胶部分等用户有唱机再做. 动效见[样稿](plans/2026-12-24-fullscreen-lyrics-mockups/motion.html) |
 | 逐字点亮 | 暂缓, 第一版只做逐句, 见 [notes](notes.md) 2 |
 | 歌词翻译, 其他播放器, 上架 | 不做 |
 
