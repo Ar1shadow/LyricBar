@@ -1,0 +1,163 @@
+import LyricCore
+import SwiftUI
+
+/// The full-screen picture: cover on the left, lyrics on the right. Knows nothing about where the music comes from.
+struct StageView: View {
+    let state: () -> StageState
+    let look: () -> StageLook
+    /// False while nobody can see it, which stops all motion.
+    let isActive: () -> Bool
+
+    @State private var art: Art
+
+    init(state: @escaping () -> StageState, look: @escaping () -> StageLook, isActive: @escaping () -> Bool = { true }) {
+        self.state = state
+        self.look = look
+        self.isActive = isActive
+        _art = State(initialValue: Art(cover: state().cover, motion: look().motion))
+    }
+
+    var body: some View {
+        let state = state(), look = look(), isActive = isActive()
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack {
+                StageBackground(palette: art.palette, motion: look.motion, isFlowing: isActive && state.clock.isPlaying)
+                HStack(spacing: size.width * 0.1) {
+                    CoverColumn(art: art, track: state.track, screen: size).frame(width: size.width * 0.28)
+                    LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive)
+                        .frame(width: size.width * 0.52)
+                }
+                .padding(.horizontal, size.width * 0.05)
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .ignoresSafeArea()
+        .task(id: ArtKey(cover: state.cover?.id, motion: look.motion)) {
+            guard !art.shows(state.cover, look.motion) else { return }
+            let new = await Task.detached { [cover = state.cover] in Art(cover: cover, motion: look.motion) }.value
+            if !Task.isCancelled { withAnimation(.easeInOut(duration: 1)) { art = new } }
+        }
+    }
+}
+
+private struct ArtKey: Hashable {
+    let cover: Int?
+    let motion: MotionStyle
+}
+
+/// A cover with the colours taken from it.
+private struct Art: @unchecked Sendable {
+    let cover: StageCover?
+    let motion: MotionStyle
+    let image: NSImage?
+    let palette: CoverPalette
+
+    init(cover: StageCover?, motion: MotionStyle) {
+        self.cover = cover
+        self.motion = motion
+        image = cover?.data.flatMap(NSImage.init(data:))
+        palette = .make(imageData: cover?.data, style: motion)
+    }
+
+    func shows(_ cover: StageCover?, _ motion: MotionStyle) -> Bool { self.cover == cover && self.motion == motion }
+}
+
+private struct CoverColumn: View {
+    let art: Art
+    let track: Track?
+    let screen: CGSize
+
+    private var side: CGFloat { min(screen.width * 0.28, screen.height * 0.62) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            picture
+                .frame(width: side, height: side)
+                .clipShape(.rect(cornerRadius: 12))
+                // Keeps a black or white cover apart from a background of the same colour.
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(art.palette.ink).opacity(0.12)) }
+                .shadow(color: .black.opacity(0.35), radius: 30, y: 20)
+                .padding(.bottom, 18)
+            Text(track?.title ?? "")
+                .font(.system(size: min(max(screen.width * 0.015, 15), 26), weight: .semibold))
+            Group {
+                Text(track?.artist ?? "")
+                Text(track?.album ?? "")
+            }
+            .font(.system(size: min(max(screen.width * 0.0115, 13), 20)))
+            .opacity(0.75)
+        }
+        .lineLimit(1)
+        .foregroundStyle(Color(art.palette.ink))
+    }
+
+    @ViewBuilder private var picture: some View {
+        if let image = art.image {
+            Color.clear.overlay { Image(nsImage: image).resizable().scaledToFill() }
+                .id(art.cover?.id).transition(.opacity)
+        } else {
+            ZStack {
+                Color(white: 0.24)
+                Image(systemName: "music.note").font(.system(size: screen.width * 0.07)).foregroundStyle(.white.opacity(0.4))
+            }
+        }
+    }
+}
+
+private struct LyricColumn: View {
+    let state: StageState
+    let look: StageLook
+    let palette: CoverPalette
+    let screen: CGSize
+    let isActive: Bool
+
+    /// Rockwell is wide, so it is set a little smaller.
+    private var fontSize: CGFloat { screen.width * (look.motion == .rock && look.font == .followStyle ? 0.051 : 0.056) }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            switch state.status {
+            case .lyrics:
+                StageLyrics(state: state, look: look, palette: palette, width: screen.width * 0.52, fontSize: fontSize, isActive: isActive)
+                    // Puts the bottom of the current line at 64% of the height.
+                    .padding(.bottom, max(screen.height * 0.36 - fontSize * 1.75, 0))
+            case .titleOnly:
+                TitleCard(track: state.track, look: look, fontSize: fontSize)
+                    // Lyrics that are on this Mac arrive sooner than this, and the title should not flash.
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.5).delay(0.3)), removal: .identity))
+            case .idle:
+                Text("在 \"音乐\" 里放一首歌").font(.system(size: fontSize * 0.5, weight: .semibold))
+            case .permissionNeeded:
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("需要允许控制音乐").font(.system(size: fontSize * 0.5, weight: .semibold))
+                    Button("打开系统设置") { NSWorkspace.shared.open(PermissionPrompt.settings) }
+                        .controlSize(.large)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .foregroundStyle(Color(palette.ink))
+        .animation(.default, value: state.status)
+    }
+}
+
+private struct TitleCard: View {
+    let track: Track?
+    let look: StageLook
+    let fontSize: CGFloat
+
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: fontSize * 0.3) {
+            text(track?.title ?? "", size: fontSize).lineLimit(3)
+            text(track?.artist ?? "", size: fontSize * 0.42).lineLimit(2).opacity(0.75)
+        }
+    }
+
+    private func text(_ text: String, size: CGFloat) -> some View {
+        let size = look.font.sizes(near: size, displayScale: displayScale)[0]
+        return Text(look.font.displayed(text)).font(Font(look.font.font(for: text, motion: look.motion, size: size)))
+    }
+}

@@ -34,6 +34,51 @@ import SwiftUI
             await island(nil, style: .standard, expanded: true, reading: .permissionDenied),
         ]
         try save(states, columns: 2, to: folder.appending(path: "states.png"))
+        try writeStages(to: folder)
+    }
+
+    // MARK: Full screen
+
+    private static func writeStages(to folder: URL) throws {
+        func write(_ name: String, _ state: StageState, _ look: StageLook) throws {
+            let view = StageView(state: { state }, look: { look }).frame(width: 1512, height: 949)
+            try save(view, scale: 2, to: folder.appending(path: "stage-\(name).png"))
+        }
+        func look(_ motion: MotionStyle, _ font: StageFont = .followStyle) -> StageLook {
+            StageLook(motion: motion, strength: .medium, font: font)
+        }
+        for style in MotionStyle.allCases {
+            let texts = StageSamples.lines(style), cover = StageSamples.cover(.init(rawValue: style.rawValue)!)
+            try write("\(style)-appearing", stage(style, texts[0], after: texts[4], at: 1.3, cover: cover), look(style))
+            try write("\(style)-changing", stage(style, texts[1], after: texts[0], at: 0.2, cover: cover), look(style))
+            try write("\(style)-complete", stage(style, texts[1], after: texts[0], at: 3.5, cover: cover), look(style))
+            try write("\(style)-long", stage(style, StageSamples.longLine, after: texts[0], at: 3.9, cover: cover), look(style))
+        }
+        let rock = StageSamples.cover(.rock)
+        for font in StageFont.allCases where font != .followStyle {
+            try write("font-\(font)", stage(.rock, "La nuit s’éveille, 夜の風 渡る", after: "", at: 3.5, cover: rock), look(.rock, font))
+            try write("font-\(font)-long", stage(.rock, StageSamples.longLine, after: "", at: 3.9, cover: rock), look(.rock, font))
+        }
+        for cover in [StageSamples.Cover.white, .black, .blackAndWhite] {
+            for style in [MotionStyle.jazz, .folk] {
+                let texts = StageSamples.lines(style)
+                try write("cover-\(cover)-\(style)", stage(style, texts[1], after: "", at: 3.5, cover: StageSamples.cover(cover)), look(style))
+            }
+        }
+        var state = stage(.jazz, "", after: "", at: 0, cover: nil)
+        for (name, status) in [("title", StageStatus.titleOnly), ("idle", .idle), ("permission", .permissionNeeded)] {
+            state.status = status
+            if status != .titleOnly { state.track = nil }
+            try write(name, state, look(.jazz))
+        }
+    }
+
+    /// A song stopped `time` seconds into a line of four seconds.
+    private static func stage(_ style: MotionStyle, _ text: String, after previous: String, at time: TimeInterval, cover: Data?) -> StageState {
+        let lines = StageLines(previous: previous.isEmpty ? nil : TimedLine(text: previous, start: 6, end: 10),
+                               current: TimedLine(text: text, start: 10, end: 14), next: StageSamples.lines(style)[3])
+        return StageState(status: .lyrics, track: StageSamples.track(style), cover: StageCover(id: 1, data: cover), lines: lines,
+                          clock: StageClock(position: 10 + time, takenAt: Date(), isPlaying: false, confirmedAt: Date()), offset: 0, pausedAt: nil)
     }
 
     private static func island(_ pair: [String]?, style: LyricStyle, expanded: Bool,
@@ -60,8 +105,12 @@ import SwiftUI
                 }
             }
         }
-        let renderer = ImageRenderer(content: grid.background(Color(red: 0.6, green: 0.65, blue: 0.68)))
-        renderer.scale = 2
+        try save(grid.background(Color(red: 0.6, green: 0.65, blue: 0.68)), scale: 2, to: file)
+    }
+
+    private static func save(_ view: some View, scale: CGFloat, to file: URL) throws {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = scale
         guard let image = renderer.cgImage,
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
             throw CocoaError(.fileWriteUnknown)

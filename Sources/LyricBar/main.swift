@@ -29,6 +29,13 @@ if arguments.contains("--probe") {
         }
     }
     app.run()
+} else if let flag = arguments.firstIndex(of: "--stage-check") {
+    // Full-screen motion with invented songs. With a style and a number of seconds it measures and quits.
+    let style = arguments.indices.contains(flag + 1) ? MotionStyle(rawValue: arguments[flag + 1]) : nil
+    let seconds = arguments.indices.contains(flag + 2) ? TimeInterval(arguments[flag + 2]) : nil
+    let check = StageCheck(style: style ?? .dance, seconds: seconds)
+    app.delegate = check
+    app.run()
 } else {
     let delegate = AppDelegate(isDemo: arguments.contains("--demo"))
     app.delegate = delegate

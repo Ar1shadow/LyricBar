@@ -31,15 +31,18 @@ enum LyricStyle: String, CaseIterable {
     var canShrink: Bool { self != .pixel }
 
     func font(_ role: LineRole, for text: String, scale: CGFloat = 1) -> NSFont {
-        let size = size(role) * scale
+        font(size: size(role) * scale, isBold: role.isCurrent, for: text)
+    }
+
+    func font(size: CGFloat, isBold: Bool, for text: String) -> NSFont {
         switch self {
         case .standard:
-            return .systemFont(ofSize: size, weight: role.isCurrent ? .semibold : .regular)
+            return .systemFont(ofSize: size, weight: isBold ? .semibold : .regular)
         case .pixel:
             return PixelFonts.font(for: text, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
         case .script:
-            let latin = role.isCurrent ? "SnellRoundhand-Bold" : "SnellRoundhand"
-            let han = role.isCurrent ? ["STXingkaiSC-Bold", "STKaitiSC-Bold"] : ["STXingkaiSC-Light", "STKaitiSC-Regular"]
+            let latin = isBold ? "SnellRoundhand-Bold" : "SnellRoundhand"
+            let han = isBold ? ["STXingkaiSC-Bold", "STKaitiSC-Bold"] : ["STXingkaiSC-Light", "STKaitiSC-Regular"]
             return NSFont.cascading([latin] + han, size: size) ?? .systemFont(ofSize: size)
         }
     }

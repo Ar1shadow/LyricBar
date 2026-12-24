@@ -196,8 +196,8 @@ private struct ExpandedIsland: View {
     }
 }
 
-private struct PermissionPrompt: View {
-    private static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
+struct PermissionPrompt: View {
+    static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
 
     var body: some View {
         VStack(spacing: 10) {
