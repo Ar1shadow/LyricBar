@@ -1,0 +1,67 @@
+import Foundation
+
+public struct Track: Equatable, Sendable {
+    public let title: String
+    public let artist: String
+    public let album: String
+    /// Seconds, or 0 when the player does not report a length.
+    public let duration: TimeInterval
+
+    public init(title: String, artist: String, album: String, duration: TimeInterval) {
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.duration = duration
+    }
+}
+
+public enum PlayerState: Equatable, Sendable {
+    case playing, paused, stopped
+}
+
+public struct PlayerSnapshot: Equatable, Sendable {
+    public let track: Track?
+    public let state: PlayerState
+    public let position: TimeInterval
+    public let takenAt: Date
+
+    public init(track: Track?, state: PlayerState, position: TimeInterval, takenAt: Date) {
+        self.track = track
+        self.state = state
+        self.position = position
+        self.takenAt = takenAt
+    }
+
+    public func position(at now: Date) -> TimeInterval {
+        state == .playing ? position + now.timeIntervalSince(takenAt) : position
+    }
+}
+
+public enum PlayerReading: Equatable, Sendable {
+    case notRunning
+    case permissionDenied
+    /// The player is running but did not answer usefully this time.
+    case unavailable
+    case snapshot(PlayerSnapshot)
+}
+
+public struct LyricLine: Equatable, Codable, Sendable {
+    public let time: TimeInterval
+    /// Empty for a timed blank line, which marks where singing stops.
+    public let text: String
+
+    public init(time: TimeInterval, text: String) {
+        self.time = time
+        self.text = text
+    }
+}
+
+public struct LyricFrame: Equatable, Sendable {
+    public let current: String?
+    public let next: String?
+
+    public init(current: String?, next: String?) {
+        self.current = current
+        self.next = next
+    }
+}
