@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>歌词岛: 字体风格</title>
+<style>
+:root{--bg:#f4f4f2;--ink:#1c1c1e;--dim:#66666b;--line:#d6d6d2;--pick:#0a66d6}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1b1d;--ink:#f0f0f2;--dim:#a0a0a6;--line:#3a3a3e;--pick:#5aa5ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC",sans-serif}
+main{max-width:800px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.lead{color:var(--dim);margin:0 0 26px;max-width:62ch}
+section{margin:0 0 30px;cursor:pointer}
+.head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.head b{font-size:17px}.head span{color:var(--dim)}
+.chosen{margin-left:auto;color:var(--pick);font-weight:600;font-style:normal;visibility:hidden}
+.selected .chosen{visibility:visible}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,340px);justify-content:space-evenly;gap:18px 12px;padding:0 0 18px;border-radius:10px;outline:1px solid var(--line);
+ background:linear-gradient(160deg,#6d8fa8,#c9b79c 70%,#d9c9b0)}
+.selected .grid{outline:3px solid var(--pick)}
+.isl{position:relative;width:340px;height:78px;background:#000;color:#fff;border-radius:0 0 14px 14px;overflow:hidden;text-align:center;white-space:nowrap}
+.isl div{position:absolute;left:12px;right:12px}
+.now{top:30px;height:25px;line-height:25px}
+.next{top:54px;height:19px;line-height:19px;color:#98989e}
+canvas{position:absolute;left:10px;image-rendering:pixelated}
+.def .now{font:600 15px/25px -apple-system,"PingFang SC"}
+.def .next{font:400 12px/19px -apple-system,"PingFang SC";color:#98989e}
+.xk .now{font:700 20px/25px "Snell Roundhand","Xingkai SC","STXingkaiSC-Bold"}
+.xk .next{font:400 15px/19px "Snell Roundhand","Xingkai SC","STXingkaiSC-Light"}
+.hz .now{font:20px/25px "Savoye LET","HanziPen SC","HanziPenSC-W5"}
+.hz .next{font:15px/19px "Savoye LET","HanziPen SC","HanziPenSC-W3"}
+.hz [lang=ja].now{font:600 16px/25px "Klee"}.hz [lang=ja].next{font:500 12px/19px "Klee"}
+.hz [lang=en].now,.hz [lang=fr].now{font-size:25px}.hz [lang=en].next,.hz [lang=fr].next{font-size:19px}
+.note{margin:8px 0 0;color:var(--dim);max-width:70ch}
+</style>
+</head>
+<body>
+<main>
+<h1>三种风格, 看着对不对?</h1>
+<p class="lead">都用你选的两行布局, 实际大小. 每种风格各放中, 英, 法, 日四种歌词. 花体有两个版本, 点一下选你喜欢的. 歌词是我编的示例.</p>
+<div id="list"></div>
+</main>
+<script>
+const L=[['zh','夜里的风 慢慢吹过河岸','我把没说完的话 放进口袋'],['en','Hold the light a little longer','And hum along until the morning'],
+['fr','La nuit s’éveille près du fleuve','Et je garde ta voix dans ma poche'],['ja','夜の風が 川辺を渡る','言えない言葉を ポケットに']];
+const S=[['def','默认','SF Pro 加苹方, 系统自带, 接近 Apple Music','最清楚, 余光扫一眼就能认出来.'],
+['px','像素','模拟效果, 正式版会用真正的像素字体','点阵是用普通字体粗略模拟的, 笔画会比正式版乱. 这里只看颗粒感和大小.'],
+['xk','花体 1','Snell Roundhand 加行楷, 系统自带','正式, 像请柬. 日文假名没有行楷字形, 会换成别的字体.'],
+['hz','花体 2','Savoye 加翩翩体, 日文用 Klee, 系统自带','随手写的感觉, 更轻松. 四种语言都有手写字形.']];
+document.getElementById('list').innerHTML=S.map(([k,t,s,n])=>`<section class="${k}" data-choice="${k}"><div class="head"><b>${t}</b><span>${s}</span><em class="chosen">已选</em></div>
+<div class="grid">${L.map(([g,a,b])=>`<div class="isl">${k==='px'?`<canvas data-t="${a}" data-s="16" data-c="255" style="top:32px"></canvas><canvas data-t="${b}" data-s="12" data-c="155" style="top:55px"></canvas>`:`<div class="now" lang="${g}">${a}</div><div class="next" lang="${g}">${b}</div>`}</div>`).join('')}</div><p class="note">${n}</p></section>`).join('');
+document.querySelectorAll('canvas').forEach(c=>{
+ const s=+c.dataset.s,v=+c.dataset.c;c.width=320;c.height=s+5;
+ const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';
+ x.font=`${s}px "PingFang SC",Menlo`;if(/^[\x00-\u024f\u2019]+$/.test(c.dataset.t))x.font=`${s-1}px Monaco,Menlo`;
+ x.fillText(c.dataset.t,160,(s+5)/2);
+ const d=x.getImageData(0,0,c.width,c.height);
+ for(let i=0;i<d.data.length;i+=4){const on=d.data[i+3]>105;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=on?255:0}
+ x.putImageData(d,0,0);
+});
+document.querySelectorAll('section').forEach(s=>s.addEventListener('click',()=>document.querySelectorAll('section').forEach(x=>x.classList.toggle('selected',x===s))));
+</script>
+</body>
+</html>

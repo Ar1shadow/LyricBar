@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>歌词岛: 平时的样子</title>
+<style>
+:root{--bg:#f4f4f2;--ink:#1c1c1e;--dim:#66666b;--line:#d6d6d2;--pick:#0a66d6}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1b1d;--ink:#f0f0f2;--dim:#a0a0a6;--line:#3a3a3e;--pick:#5aa5ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC",sans-serif}
+main{max-width:900px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.lead{color:var(--dim);margin:0 0 28px;max-width:62ch}
+section{margin:0 0 34px;cursor:pointer}
+.head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.head b{font-size:17px}
+.head span{color:var(--dim)}
+.chosen{margin-left:auto;color:var(--pick);font-weight:600;visibility:hidden}
+.selected .chosen{visibility:visible}
+.stage{position:relative;height:236px;border-radius:10px;overflow:hidden;outline:1px solid var(--line);
+  background:linear-gradient(160deg,#6d8fa8,#c9b79c 70%,#d9c9b0)}
+.selected .stage{outline:3px solid var(--pick)}
+/* 1 px here = 1 pt on the real screen: notch 185 x 32 */
+.menubar{position:absolute;inset:0 0 auto 0;height:32px;background:rgba(255,255,255,.35);color:#111;font-size:13px;line-height:32px}
+.menubar .l,.menubar .r{position:absolute;top:0;white-space:nowrap;display:flex;gap:18px}
+.menubar .l{right:calc(50% + 150px)}
+.menubar .r{left:calc(50% + 250px);gap:14px}
+.win{position:absolute;top:32px;left:0;right:0;bottom:0;background:#fbfbfa;color:#333}
+.bar{height:38px;background:#e9e9e7;border-bottom:1px solid #d5d5d2;display:flex;align-items:center;justify-content:center;font-size:13px;color:#555}
+.code{padding:14px 26px;font:12px/1.9 ui-monospace,Menlo,monospace;color:#8a8a8a;white-space:pre}
+.island{position:absolute;top:0;left:50%;background:#000;color:#fff;border-radius:0 0 14px 14px;overflow:hidden;
+  transition:width .38s cubic-bezier(.2,.9,.25,1),height .38s cubic-bezier(.2,.9,.25,1),margin .38s cubic-bezier(.2,.9,.25,1)}
+.island .rest,.island .full{position:absolute;inset:0;transition:opacity .18s}
+.island .full{opacity:0;pointer-events:none}
+.island:hover .rest{opacity:0}
+.island:hover .full{opacity:1;pointer-events:auto}
+.art{border-radius:5px;background:conic-gradient(from 210deg,#e2553d,#f0b14a,#3d6fb5,#e2553d);flex:none}
+.now,.next{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now{font-weight:600}
+.next{color:#8e8e93}
+.in{animation:in .35s ease-out}
+@keyframes in{from{transform:translateY(8px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.in{animation:none}.island,.island *{transition:none}}
+.cam{position:absolute;top:0;left:50%;width:185px;height:32px;margin-left:-92.5px;border:1px dashed #55555a;border-top:0;border-radius:0 0 10px 10px;pointer-events:none}
+/* A */
+.a .island{width:453px;height:32px;margin-left:-124.5px}
+.a .rest .art{position:absolute;left:7px;top:6px;width:20px;height:20px}
+.a .rest .now{position:absolute;left:225px;right:12px;top:0;line-height:32px;font-size:13px}
+.a .island{margin-left:-128px;width:460px}
+/* B */
+.b .island{width:320px;height:58px;margin-left:-160px}
+.b .rest .now{position:absolute;left:14px;right:14px;top:31px;text-align:center;font-size:14px;line-height:22px}
+/* C */
+.c .island{width:340px;height:78px;margin-left:-170px}
+.c .rest .now{position:absolute;left:14px;right:14px;top:31px;text-align:center;font-size:15px;line-height:23px}
+.c .rest .next{position:absolute;left:14px;right:14px;top:53px;text-align:center;font-size:12px;line-height:18px}
+/* expanded, same for all three */
+.stage .island:hover{width:380px;height:186px;margin-left:-190px;border-radius:0 0 22px 22px}
+.full{padding:40px 20px 0}
+.full .ly{text-align:center}
+.full .now{font-size:19px;line-height:28px}
+.full .next{font-size:13px;line-height:22px}
+.meta{display:flex;align-items:center;gap:10px;margin-top:16px}
+.meta .art{width:38px;height:38px}
+.meta p{margin:0;font-size:12px;line-height:17px;min-width:0;flex:1}
+.meta p i{font-style:normal;color:#8e8e93;display:block}
+.ctl{display:flex;gap:2px}
+.ctl button{all:unset;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;cursor:pointer}
+.ctl button:hover{background:#2c2c2e}
+.ctl button:focus-visible{outline:2px solid #fff}
+.ctl svg{width:18px;height:18px;fill:#fff}
+.note{margin:8px 0 0;color:var(--dim);max-width:70ch}
+</style>
+</head>
+<body>
+<main>
+<h1>平时的样子, 选哪种?</h1>
+<p class="lead">按你屏幕的实际大小画的, 虚线框是真实刘海的位置, 那里显示不了内容. 把鼠标移到黑色的岛上会展开, 三种的展开效果相同. 歌词是我编的示例.</p>
+<div id="list"></div>
+</main>
+<script>
+const opts=[
+ {k:'a',t:'A. 藏在菜单栏里',s:'一行, 不多占高度',n:'完全不挡下面的窗口. 但歌词只有约 220 宽, 长句会被截断或需要滚动, 还会盖住一部分菜单栏图标.'},
+ {k:'b',t:'B. 刘海下面一行',s:'一行, 向下多占 26',n:'歌词居中, 能放下大多数句子. 会挡住窗口顶部中间一小条, 比如标题或标签页.'},
+ {k:'c',t:'C. 当前句加下一句',s:'两行, 向下多占 46',n:'能提前看到下一句, 跟唱时接得上. 三种里挡得最多.'}];
+const lines=['夜里的风 慢慢吹过河岸','我把没说完的话 放进口袋','Hold the light a little longer','等灯一盏一盏 都亮起来','And hum along until the morning comes','谁还记得 那年夏天的海'];
+const I={prev:'<svg viewBox="0 0 24 24"><path d="M12 12 21 5v14zM3 12l9-7v14z"/></svg>',next:'<svg viewBox="0 0 24 24"><path d="M12 12 3 5v14zM21 12l-9-7v14z"/></svg>',
+ pause:'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',play:'<svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>'};
+document.getElementById('list').innerHTML=opts.map(o=>`
+<section class="${o.k}" data-choice="${o.k}">
+ <div class="head"><b>${o.t}</b><span>${o.s}</span><em class="chosen">已选</em></div>
+ <div class="stage">
+  <div class="menubar"><div class="l"><span>文件</span><span>编辑</span><span>显示</span><span>窗口</span></div><div class="r"><span>Wi-Fi</span><span>84%</span><span>21:20</span></div></div>
+  <div class="win"><div class="bar">report.md</div><div class="code">## 背景
+正在做事的窗口, 岛会盖在它上面.
+这里是正文第二行.
+这里是正文第三行.</div></div>
+  <div class="island">
+   <div class="rest">${o.k==='a'?'<div class="art"></div>':''}<div class="now"></div>${o.k==='c'?'<div class="next"></div>':''}</div>
+   <div class="full"><div class="ly"><div class="now"></div><div class="next"></div></div>
+    <div class="meta"><div class="art"></div><p>示例歌曲<i>示例歌手</i></p>
+     <div class="ctl"><button data-d="-1" aria-label="上一首">${I.prev}</button><button data-p aria-label="暂停">${I.pause}</button><button data-d="1" aria-label="下一首">${I.next}</button></div></div></div>
+  </div>
+  <div class="cam"></div>
+ </div>
+ <p class="note">${o.n}</p>
+</section>`).join('');
+let i=0,playing=true;
+function draw(){
+ const set=(sel,txt)=>document.querySelectorAll(sel).forEach(e=>{e.textContent=txt;e.classList.remove('in');void e.offsetWidth;e.classList.add('in')});
+ set('.now',lines[i%lines.length]);set('.next',lines[(i+1)%lines.length]);
+}
+draw();setInterval(()=>{if(playing){i++;draw()}},3200);
+document.querySelectorAll('.ctl button').forEach(b=>b.addEventListener('click',e=>{
+ e.stopPropagation();
+ if(b.dataset.d){i=(i+lines.length+3*+b.dataset.d)%lines.length;draw()}
+ else{playing=!playing;document.querySelectorAll('[data-p]').forEach(x=>{x.innerHTML=playing?I.pause:I.play;x.setAttribute('aria-label',playing?'暂停':'播放')})}
+}));
+document.querySelectorAll('section').forEach(s=>s.addEventListener('click',()=>{
+ document.querySelectorAll('section').forEach(x=>x.classList.toggle('selected',x===s));
+}));
+</script>
+</body>
+</html>
