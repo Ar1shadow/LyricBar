@@ -6,7 +6,7 @@
 
 | 任务 | 状态 | 备注 |
 |---|---|---|
-| 1 建仓库, 实测可行性 | 未开始 | 需要用户在场. 不通过就停 |
+| 1 建仓库, 实测可行性 | 完成 | 三种歌曲都能读到. 读取要放后台, 全屏判断改用未公开接口, 见 notes 13, 15 到 18 |
 | 2 歌词解析和时间轴 | 未开始 | |
 | 3 找歌词 | 未开始 | |
 | 4 岛的状态和尺寸 | 未开始 | |
@@ -343,9 +343,9 @@ struct IslandLayout: Equatable { let size: CGSize; let fit: LineFit
 ```swift
 enum PlayerCommand: Sendable { case playPause, next, previous }
 @MainActor protocol PlayerSource: AnyObject {
-  func read(now: Date) -> PlayerReading
+  func read() async -> PlayerReading      // 在后台线程读, 见 notes 15
   func send(_ command: PlayerCommand)
-  func artwork() -> Data?
+  func artwork() async -> Data?
   var onChange: (@MainActor () -> Void)? { get set } }   // 收到系统通知, 或 "音乐" 打开, 退出时调用
 @MainActor final class MusicPlayer: PlayerSource
 ```
@@ -399,7 +399,7 @@ Expected: 打印当前歌曲和递增的进度. 用户在中途退出 "音乐" �
   private(set) var secondsToNextLine: TimeInterval?   // 给长句滚动用
   var isBlocked: Bool        // 全屏或没有内置屏幕
   var isUserHidden: Bool     // 菜单里的暂时隐藏
-  func refresh(now: Date)    // 读一次播放器, 再更新显示
+  func refresh(now: Date) async    // 读一次播放器, 再更新显示
   func advance(now: Date)    // 不读播放器, 只按时钟更新显示
   func nextUpdate(after now: Date) -> (date: Date, needsRefresh: Bool)
   func adjustOffset(by delta: TimeInterval, now: Date); func resetOffset(now: Date)
@@ -416,6 +416,7 @@ Expected: 打印当前歌曲和递增的进度. 用户在中途退出 "音乐" �
 - `retriesFailedLyricsAfter30Seconds`: 歌词 `.failed`, 29 秒内不再请求, 30 秒后再请求一次.
 - `positiveOffsetShowsLyricsEarlier`: 进度 9.6, 偏移 0 时当前句为 nil. `adjustOffset(by: 0.5)` 后为 "甲". 换歌再换回来偏移仍为 0.5.
 - `schedulesNextUpdate`: 播放中取以下最早的: 下次读取 (2 秒后), 下一次换句 (计入偏移), 歌曲信息满 2 秒. 刚暂停时包含满 3 秒的时刻. 不在播放时 10 秒后读取.
+- `keepsContentThroughBriefStopOrFailure`: 读到 `.unavailable` 或 `stopped` 后 1.9 秒内内容不变, 满 2 秒变为 `.hidden`. 这期间每 0.5 秒重读一次.
 - `missedNotificationIsCorrected`: 不触发 `onChange`, 只靠定时 `refresh` 也能发现换歌.
 
 - [ ] **Step 2: 运行, 确认失败.** Run: `swift test`. Expected: 编译失败.
@@ -495,6 +496,7 @@ Expected: 没有方框缺字. 花体与草图的 "花体 1" 一致. 像素图放
 
 - 用有 `auxiliaryTopLeftArea` 和 `auxiliaryTopRightArea` 的屏幕, 刘海宽为屏幕宽减去两者宽度, 高为 `safeAreaInsets.top`. 没有这样的屏幕时 `isBlocked = true`. 监听屏幕变化.
 - 两个窗口: 岛和热区, 做法按任务 1 验证过的结果. 全屏判断也用任务 1 记下的办法.
+- 岛的窗口固定为 480 宽, 高度够放展开的样子, 透明. 尺寸变化只发生在里面的黑色形状上, 用弹簧动画, 不改窗口大小. 展开时只有鼠标在黑色形状内才接收鼠标.
 - 热区停留 0.15 秒展开, 离开展开后的岛 0.3 秒收回. 展开时岛接收鼠标, 收回后恢复穿透. `content` 为 `.hidden` 时两个窗口都移除.
 
 - [ ] **Step 3: 实现 `IslandView`**
