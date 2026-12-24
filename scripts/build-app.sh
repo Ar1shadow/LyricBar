@@ -18,6 +18,10 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$products/LyricBar" "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
+# actool fails on relative paths.
+actool_log=$(xcrun actool "$PWD/Support/AppIcon.icon" --compile "$PWD/$app/Contents/Resources" --app-icon AppIcon \
+    --output-partial-info-plist "$PWD/build/icon.plist" --platform macosx --minimum-deployment-target 26.0 \
+    --target-device mac --errors --warnings) || { echo "$actool_log" >&2; exit 1; }
 if [[ -d Support/Fonts ]]; then cp -R Support/Fonts "$app/Contents/Resources/"; fi
 codesign --force --sign "$identity" "$app"
 echo "Built $app"
