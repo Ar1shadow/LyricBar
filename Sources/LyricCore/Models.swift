@@ -6,18 +6,30 @@ public struct Track: Equatable, Sendable {
     public let album: String
     /// Seconds, or 0 when the player does not report a length.
     public let duration: TimeInterval
+    /// Empty when the player does not say, like `genre`. Neither takes part in telling songs apart.
+    public let albumArtist: String
+    public let genre: String
 
-    public init(title: String, artist: String, album: String, duration: TimeInterval) {
+    public init(title: String, artist: String, album: String, duration: TimeInterval, albumArtist: String = "", genre: String = "") {
         self.title = title
         self.artist = artist
         self.album = album
         self.duration = duration
+        self.albumArtist = albumArtist
+        self.genre = genre
     }
 
     /// Music announces lengths in whole milliseconds but gives scripts finer ones, so they never match exactly.
     func isSameSong(as other: Track) -> Bool {
         title == other.title && artist == other.artist && album == other.album
             && abs(duration - other.duration) < 0.01
+    }
+
+    /// Announcements and scripts do not always know the same details.
+    func updated(from other: Track) -> Track {
+        Track(title: title, artist: artist, album: album, duration: duration,
+              albumArtist: other.albumArtist.isEmpty ? albumArtist : other.albumArtist,
+              genre: other.genre.isEmpty ? genre : other.genre)
     }
 }
 

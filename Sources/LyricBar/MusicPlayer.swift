@@ -45,7 +45,8 @@ import LyricCore
     private nonisolated static func track(from info: [AnyHashable: Any]?) -> Track? {
         guard let info, let title = info["Name"] as? String else { return nil }
         return Track(title: title, artist: info["Artist"] as? String ?? "", album: info["Album"] as? String ?? "",
-                     duration: (info["Total Time"] as? Double ?? 0) / 1000)
+                     duration: (info["Total Time"] as? Double ?? 0) / 1000,
+                     albumArtist: info["Album Artist"] as? String ?? "", genre: info["Genre"] as? String ?? "")
     }
 }
 
@@ -64,10 +65,14 @@ private final class MusicScripts: @unchecked Sendable {
         set theState to player state as text
         try
             set theTrack to current track
-            return {theState, name of theTrack, artist of theTrack, album of theTrack, duration of theTrack}
+            set theDetails to {theState, name of theTrack, artist of theTrack, album of theTrack, duration of theTrack}
         on error
             return {theState}
         end try
+        try
+            set theDetails to theDetails & {album artist of theTrack, genre of theTrack}
+        end try
+        return theDetails
         """)
     private lazy var position = script("return player position")
     private lazy var cover = script("return raw data of artwork 1 of current track")
@@ -115,9 +120,10 @@ private final class MusicScripts: @unchecked Sendable {
     }
 
     private func track(from details: NSAppleEventDescriptor) -> Track? {
-        guard details.numberOfItems == 5, let title = details.atIndex(2)?.stringValue, !title.isEmpty else { return nil }
+        guard details.numberOfItems >= 5, let title = details.atIndex(2)?.stringValue, !title.isEmpty else { return nil }
         return Track(title: title, artist: details.atIndex(3)?.stringValue ?? "",
-                     album: details.atIndex(4)?.stringValue ?? "", duration: details.atIndex(5)?.doubleValue ?? 0)
+                     album: details.atIndex(4)?.stringValue ?? "", duration: details.atIndex(5)?.doubleValue ?? 0,
+                     albumArtist: details.atIndex(6)?.stringValue ?? "", genre: details.atIndex(7)?.stringValue ?? "")
     }
 
     /// Asks up to three times for a prompt answer and dates it at the middle of the round trip.

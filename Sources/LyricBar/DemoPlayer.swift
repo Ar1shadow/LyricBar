@@ -51,7 +51,7 @@ private struct DemoSong {
     let lines: String
 
     static let all = [
-        DemoSong(track: Track(title: "河岸的风", artist: "示例歌手", album: "示例", duration: 42), lines: """
+        DemoSong(track: Track(title: "河岸的风", artist: "示例歌手", album: "示例", duration: 42, genre: "Pop"), lines: """
             [00:04.00]夜里的风 慢慢吹过河岸
             [00:07.00]我把没说完的话 放进口袋
             [00:10.00]等灯一盏一盏 都亮起来
@@ -62,17 +62,17 @@ private struct DemoSong {
             [00:35.00]然后回到很短的一句
             [00:38.00]
             """),
-        DemoSong(track: Track(title: "Little Longer", artist: "Example Singer", album: "Example", duration: 18), lines: """
+        DemoSong(track: Track(title: "Little Longer", artist: "Example Singer", album: "Example", duration: 18, genre: "Rock"), lines: """
             [00:03.00]Hold the light a little longer
             [00:06.00]And hum along until the morning
             [00:09.00]La nuit s’éveille près du fleuve
             [00:12.00]Ça me brûle au cœur, naïf garçon
             """),
-        DemoSong(track: Track(title: "夜の風", artist: "例の歌手", album: "例", duration: 15), lines: """
+        DemoSong(track: Track(title: "夜の風", artist: "例の歌手", album: "例", duration: 15, genre: "Jazz"), lines: """
             [00:03.00]夜の風が 川辺を渡る
             [00:06.00]言えない言葉を ポケットに
             [00:09.00]後來的燈火 還亮著
             """),
-        DemoSong(track: Track(title: "没有歌词的歌", artist: "示例歌手", album: "示例", duration: 8), lines: ""),
+        DemoSong(track: Track(title: "没有歌词的歌", artist: "示例歌手", album: "示例", duration: 8, genre: "Dance"), lines: ""),
     ]
 }

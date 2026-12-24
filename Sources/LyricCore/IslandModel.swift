@@ -30,6 +30,8 @@ import Observation
     public private(set) var lineStart: TimeInterval?
     /// When the next line takes over, for scrolling lines that do not fit.
     public private(set) var lineEndsAt: Date?
+    /// What the full-screen view shows. It does not depend on whether the island is hidden.
+    public private(set) var stage = StageState.idle
 
     /// Full screen, or no screen with a notch.
     public var isBlocked = false {
@@ -39,12 +41,19 @@ import Observation
         didSet { if isUserHidden != oldValue { update(now: lastNow) } }
     }
 
+    /// The full-screen lyrics are open, so the island would only repeat them.
+    public var isStageVisible = false {
+        didSet { if isStageVisible != oldValue { update(now: lastNow) } }
+    }
+
     /// Called when `nextUpdate` changes between updates, so the caller can schedule again.
     @ObservationIgnored public var onScheduleChange: (@MainActor () -> Void)?
 
     @ObservationIgnored private let player: any PlayerSource
     @ObservationIgnored private let lyrics: any LyricsProviding
     @ObservationIgnored private let offsets: OffsetStore
+    /// Waits before each new attempt. Music often has no cover yet when a song has just begun.
+    @ObservationIgnored private let artworkRetries: [Duration]
 
     @ObservationIgnored private var reading: PlayerReading = .notRunning
     @ObservationIgnored private var lyricsResult: LyricsResult?
@@ -61,8 +70,12 @@ import Observation
     @ObservationIgnored private var pendingRefresh: Date?
     @ObservationIgnored private var lyricsTask: Task<Void, Never>?
     @ObservationIgnored private var artworkTask: Task<Void, Never>?
+    @ObservationIgnored private var cover: StageCover?
+    @ObservationIgnored private var coverCount = 0
 
-    public init(player: any PlayerSource, lyrics: any LyricsProviding, offsets: OffsetStore) {
+    public init(player: any PlayerSource, lyrics: any LyricsProviding, offsets: OffsetStore,
+                artworkRetries: [Duration] = [.seconds(1), .seconds(3), .seconds(10)]) {
+        self.artworkRetries = artworkRetries
         self.player = player
         self.lyrics = lyrics
         self.offsets = offsets
@@ -143,7 +156,12 @@ import Observation
         if case .snapshot(let snapshot) = newReading, snapshot.state != .stopped, let newTrack = snapshot.track {
             unstableSince = nil
             clockConfirmedAt = now
-            if track?.isSameSong(as: newTrack) != true { startTrack(newTrack, now: now) }
+            if let track, track.isSameSong(as: newTrack) {
+                let updated = track.updated(from: newTrack)
+                if updated != track { self.track = updated }
+            } else {
+                startTrack(newTrack, now: now)
+            }
             if snapshot.state == .paused { pausedAt = pausedAt ?? now } else { pausedAt = nil }
             isPlaying = snapshot.state == .playing
             if !matchesCurrentClock(snapshot) { reading = newReading }
@@ -159,6 +177,7 @@ import Observation
         unstableSince = nil
         reading = newReading
         clearTrack()
+        cover = nil
     }
 
     private func matchesCurrentClock(_ snapshot: PlayerSnapshot) -> Bool {
@@ -173,14 +192,19 @@ import Observation
         trackChangedAt = now
         offset = offsets[newTrack.key]
         requestLyrics(for: newTrack, now: now)
-        artworkTask = Task { [weak self, player] in
+        artworkTask = Task { [weak self, player, artworkRetries] in
             var data = await player.artwork()
-            if data == nil {
-                try? await Task.sleep(for: .seconds(1))
+            for wait in artworkRetries where data == nil {
+                try? await Task.sleep(for: wait)
                 if Task.isCancelled { return }
                 data = await player.artwork()
             }
-            if !Task.isCancelled { self?.artwork = data }
+            guard !Task.isCancelled, let self else { return }
+            artwork = data
+            coverCount += 1
+            cover = StageCover(id: coverCount, data: data)
+            update(now: lastNow)
+            onScheduleChange?()
         }
     }
 
@@ -232,6 +256,18 @@ import Observation
         return snapshot.position(at: now) + offset + globalOffset
     }
 
+    private func currentStage(at now: Date) -> StageState {
+        guard let track, case .snapshot(let snapshot) = reading else {
+            var stage = StageState.idle
+            if reading == .permissionDenied { stage.status = .permissionNeeded }
+            return stage
+        }
+        let clock = StageClock(position: snapshot.position + offset + globalOffset, takenAt: snapshot.takenAt,
+                               isPlaying: isPlaying, confirmedAt: clockConfirmedAt)
+        return StageState(status: hasLyrics ? .lyrics : .titleOnly, track: track, cover: cover,
+                          lines: timeline.stageLines(at: clock.time(at: now)), clock: clock, offset: offset, pausedAt: pausedAt)
+    }
+
     private func update(now: Date) {
         lastNow = now
         if let track, lyricsResult == .failed, now.timeIntervalSince(lyricsRequestedAt) >= Interval.lyricsRetry {
@@ -247,8 +283,10 @@ import Observation
         let newContent = IslandContent.resolve(IslandInput(
             reading: reading, lyrics: lyricsResult, frame: frame,
             sinceTrackChange: now.timeIntervalSince(trackChangedAt),
-            sincePause: pausedAt.map(now.timeIntervalSince), isSuppressed: isBlocked || isUserHidden
+            sincePause: pausedAt.map(now.timeIntervalSince), isSuppressed: isBlocked || isUserHidden || isStageVisible
         ))
         if newContent != content { content = newContent }
+        let newStage = currentStage(at: now)
+        if newStage != stage { stage = newStage }
     }
 }

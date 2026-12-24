@@ -17,7 +17,20 @@ import Testing
     }
 
     func send(_ command: PlayerCommand) { commands.append(command) }
-    func artwork() async -> Data? { Data([1]) }
+
+    /// Answers for the coming artwork reads, in order. Every later read gives `Data([1])`.
+    var artworkAnswers: [Data?] = []
+    /// Titles of songs whose artwork is not answered yet.
+    var stalledArtwork: Set<String> = []
+    private(set) var artworkReads: [String] = []
+
+    func artwork() async -> Data? {
+        guard case .snapshot(let snapshot) = reading, let title = snapshot.track?.title else { return nil }
+        artworkReads.append(title)
+        let answer = artworkAnswers.isEmpty ? Data([1]) : artworkAnswers.removeFirst()
+        while stalledArtwork.contains(title) { try? await Task.sleep(for: .milliseconds(1)) }
+        return answer
+    }
 
     func set(_ track: Track?, _ state: PlayerState = .playing, position: TimeInterval = 0, at date: Date) {
         reading = .snapshot(PlayerSnapshot(track: track, state: state, position: position, takenAt: date))
@@ -332,5 +345,153 @@ actor GatedLyrics: LyricsProviding {
     @Test func forwardsCommands() {
         model.send(.next)
         #expect(player.commands == [.next])
+    }
+
+    // MARK: Full screen
+
+    @Test func stageShowsLyricsAtOnce() async {
+        await play(position: 11)
+        #expect(model.content == .trackInfo(Self.song))
+        #expect(model.stage.status == .lyrics)
+        #expect(model.stage.track == Self.song)
+    }
+
+    @Test func stageStaysWhenPaused() async {
+        await play(position: 11)
+        player.set(Self.song, .paused, position: 13, at: at(3))
+        await model.refresh(now: at(3))
+        model.advance(now: at(8))
+        #expect(model.content == .collapsed)
+        #expect(model.stage.status == .lyrics)
+        #expect(model.stage.clock.isPlaying == false)
+        #expect(model.stage.pausedAt == at(3))
+        #expect(model.stage.lines.current?.text == "甲")
+    }
+
+    @Test func stageLinesFollowTheTimeline() async {
+        await play(position: 25)
+        #expect(model.stage.lines.current == TimedLine(text: "乙", start: 20, end: 27))
+        #expect(model.stage.lines.next == "丙")
+        model.advance(now: at(3))
+        #expect(model.stage.lines.current?.text == "丙")
+    }
+
+    @Test func stageClockIncludesBothOffsets() async {
+        await play(position: 15)
+        model.adjustOffset(by: 0.5, now: at(0))
+        model.setGlobalOffset(-2, now: at(0))
+        #expect(model.stage.clock.time(at: at(0)) == 13.5)
+        #expect(model.stage.offset == 0.5)
+    }
+
+    @Test func visibleStageHidesTheIsland() async {
+        await play(position: 11)
+        model.isStageVisible = true
+        #expect(model.content == .hidden)
+        #expect(model.stage.status == .lyrics)
+        #expect(!model.isUserHidden)
+        model.isStageVisible = false
+        #expect(model.content != .hidden)
+    }
+
+    @Test func stageReportsPermissionWhileIslandIsHidden() async {
+        model.isBlocked = true
+        player.reading = .permissionDenied
+        await model.refresh(now: at(0))
+        #expect(model.content == .hidden)
+        #expect(model.stage.status == .permissionNeeded)
+    }
+
+    @Test func stageIsIdleWithoutMusic() async {
+        await play(position: 11)
+        await eventually { model.stage.cover != nil }
+        player.reading = .notRunning
+        await model.refresh(now: at(3))
+        #expect(model.stage.status == .idle)
+        #expect(model.stage.track == nil)
+        #expect(model.stage.cover == nil)
+        #expect(model.stage.lines == StageLines(previous: nil, current: nil, next: nil))
+    }
+
+    @Test func stageShowsTitleWithoutLyrics() async {
+        player.set(Self.song, at: at(0))
+        await model.refresh(now: at(0))
+        #expect(model.stage.status == .titleOnly)
+        await lyrics.release("歌一", .notFound)
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(model.stage.status == .titleOnly)
+        await lyrics.release("歌二", .failed)
+        player.set(Self.other, at: at(1))
+        await model.refresh(now: at(1))
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(model.stage.status == .titleOnly)
+        #expect(model.stage.track == Self.other)
+    }
+
+    @Test func coverStaysUntilTheNextOneArrives() async throws {
+        player.artworkAnswers = [Data([1]), Data([2])]
+        await play(position: 11)
+        await eventually { model.stage.cover != nil }
+        let first = try #require(model.stage.cover)
+        player.stalledArtwork = ["歌二"]
+        player.set(Self.other, at: at(3))
+        await model.refresh(now: at(3))
+        await eventually { player.artworkReads.last == "歌二" }
+        #expect(model.stage.cover == first)
+        // The island never showed the cover of another song.
+        #expect(model.artwork == nil)
+        player.stalledArtwork = []
+        await eventually { model.stage.cover != first }
+        #expect(model.stage.cover?.data == Data([2]))
+    }
+
+    @Test func coverIsGivenUpAfterAllRetries() async throws {
+        let defaults = UserDefaults(suiteName: "LyricBarTests-\(UUID().uuidString)")!
+        let model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults), artworkRetries: [.zero, .zero])
+        player.set(Self.song, at: at(0))
+        await model.refresh(now: at(0))
+        await eventually { model.stage.cover != nil }
+        let first = try #require(model.stage.cover)
+        player.artworkAnswers = [nil, nil, nil, Data([9])]
+        player.set(Self.other, at: at(1))
+        await model.refresh(now: at(1))
+        await eventually { model.stage.cover != first }
+        #expect(model.stage.cover?.data == nil)
+        #expect(player.artworkReads.filter { $0 == "歌二" }.count == 3)
+    }
+
+    @Test func lateCoverOfASkippedSongIsIgnored() async {
+        player.stalledArtwork = ["歌一"]
+        player.artworkAnswers = [Data([1]), Data([2])]
+        await play(position: 11)
+        await eventually { player.artworkReads == ["歌一"] }
+        player.set(Self.other, at: at(1))
+        await model.refresh(now: at(1))
+        await eventually { model.stage.cover?.data == Data([2]) }
+        player.stalledArtwork = []
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(model.stage.cover?.data == Data([2]))
+        #expect(model.artwork == Data([2]))
+    }
+
+    static let songWithGenre = Track(title: "歌一", artist: "甲", album: "", duration: 200, albumArtist: "甲乙", genre: "Jazz")
+
+    @Test func genreArrivingLaterKeepsTheSong() async {
+        await play(position: 11)
+        player.set(Self.songWithGenre, position: 14, at: at(3))
+        await model.refresh(now: at(3))
+        #expect(model.stage.track?.genre == "Jazz")
+        #expect(model.stage.track?.albumArtist == "甲乙")
+        #expect(await lyrics.requested.count == 1)
+    }
+
+    @Test func genreIsNotLostToAPoorerReading() async {
+        await lyrics.release("歌一", .found(Self.lines))
+        player.set(Self.songWithGenre, position: 11, at: at(0))
+        await model.refresh(now: at(0))
+        player.set(Self.song, position: 14, at: at(3))
+        await model.refresh(now: at(3))
+        #expect(model.stage.track?.genre == "Jazz")
+        #expect(model.stage.track?.albumArtist == "甲乙")
     }
 }
