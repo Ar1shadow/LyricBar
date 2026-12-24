@@ -281,6 +281,49 @@ actor GatedLyrics: LyricsProviding {
         #expect(model.lineEndsAt == at(12))
     }
 
+    @Test func wakingKeepsTheOldLineUntilMusicAnswers() async {
+        await play(position: 11)
+        model.advance(now: at(3))
+        // The clock ran on during an hour of sleep, but the song did not.
+        model.advance(now: at(3600))
+        #expect(model.frame.current == "甲")
+        player.set(Self.song, position: 21, at: at(3600))
+        await model.refresh(now: at(3600))
+        #expect(model.frame.current == "乙")
+    }
+
+    @Test func tinyLengthDifferenceIsStillTheSameSong() async {
+        await play(position: 11)
+        model.advance(now: at(3))
+        // Announcements give whole milliseconds, scripts give fractions of them.
+        player.set(Track(title: "歌一", artist: "甲", album: "", duration: 200.0004), position: 14, at: at(3))
+        await model.refresh(now: at(3))
+        #expect(model.content == .lyrics(LyricFrame(current: "甲", next: "乙")))
+        #expect(await lyrics.requested.count == 1)
+    }
+
+    @Test func globalOffsetAddsToEverySongAndIsRemembered() async throws {
+        let name = "LyricBarTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults))
+        await lyrics.release("歌一", .found(Self.lines))
+        player.set(Self.song, position: 8, at: at(0))
+        await model.refresh(now: at(0))
+        await eventually { model.hasLyrics }
+        var calls = 0
+        model.onScheduleChange = { calls += 1 }
+
+        model.adjustOffset(by: 0.5, now: at(3))
+        #expect(model.frame.current == "甲")
+        model.setGlobalOffset(-2, now: at(3))
+        #expect(model.frame.current == nil)
+        #expect(calls == 2)
+        // The song keeps its own setting.
+        #expect(model.offset == 0.5)
+        #expect(IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults)).globalOffset == -2)
+    }
+
     @Test func loadsArtworkForTheTrack() async {
         await play(position: 0)
         await eventually { model.artwork == Data([1]) }

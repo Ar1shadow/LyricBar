@@ -13,6 +13,12 @@ public struct Track: Equatable, Sendable {
         self.album = album
         self.duration = duration
     }
+
+    /// Music announces lengths in whole milliseconds but gives scripts finer ones, so they never match exactly.
+    func isSameSong(as other: Track) -> Bool {
+        title == other.title && artist == other.artist && album == other.album
+            && abs(duration - other.duration) < 0.01
+    }
 }
 
 public enum PlayerState: Equatable, Sendable {

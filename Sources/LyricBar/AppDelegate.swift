@@ -91,10 +91,27 @@ import LyricCore
             item.state = style == presentation.style ? .on : .off
         }
         menu.addItem(.separator())
+        addGlobalOffsets(to: menu)
+        menu.addItem(.separator())
         add("暂时隐藏", #selector(toggleHidden), to: menu).state = model.isUserHidden ? .on : .off
         if store != nil { add("清除歌词缓存", #selector(clearCache), to: menu) }
         menu.addItem(.separator())
         add("退出", #selector(quit), to: menu)
+    }
+
+    /// Sound sent over AirPlay can lag by seconds, so most choices make lyrics slower.
+    private func addGlobalOffsets(to menu: NSMenu) {
+        let choices = NSMenu()
+        for step in (-6...2).reversed() {
+            let value = Double(step) / 2
+            let title = step == 0 ? "正常" : String(format: "%@ %.1f 秒", step > 0 ? "快" : "慢", abs(value))
+            let item = add(title, #selector(chooseGlobalOffset), to: choices)
+            item.representedObject = value
+            item.state = value == model.globalOffset ? .on : .off
+        }
+        let parent = NSMenuItem(title: "所有歌的快慢", action: nil, keyEquivalent: "")
+        parent.submenu = choices
+        menu.addItem(parent)
     }
 
     @discardableResult private func add(_ title: String, _ action: Selector, to menu: NSMenu) -> NSMenuItem {
@@ -108,6 +125,11 @@ import LyricCore
         guard let style = (sender.representedObject as? String).flatMap(LyricStyle.init) else { return }
         presentation.style = style
         UserDefaults.standard.set(style.rawValue, forKey: Self.styleKey)
+    }
+
+    @objc private func chooseGlobalOffset(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? Double else { return }
+        model.setGlobalOffset(value, now: Date())
     }
 
     @objc private func toggleHidden() {

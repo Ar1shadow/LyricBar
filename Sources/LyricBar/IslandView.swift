@@ -87,7 +87,7 @@ private struct RestingIsland: View {
                 info(track.summary, width: width, fit: layout.fit == .scrolling ? .normal : layout.fit)
             case .lyrics(let frame):
                 LyricLines(frame: frame, style: presentation.style, currentRole: .current, nextRole: .next,
-                           width: width, fit: layout.fit, lineStart: model.lineStart, lineEndsAt: model.lineEndsAt)
+                           width: width, fit: layout.fit, lineStart: model.lineStart, lineEndsAt: model.lineEndsAt, isPlaying: model.isPlaying)
             }
         }
         .padding(.top, presentation.notch.height - 1)
@@ -112,6 +112,7 @@ private struct LyricLines: View {
     let fit: LineFit
     let lineStart: TimeInterval?
     let lineEndsAt: Date?
+    let isPlaying: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -128,7 +129,7 @@ private struct LyricLines: View {
     private func line(_ text: String?, role: LineRole, fit: LineFit, id: TimeInterval?) -> some View {
         ZStack {
             if let text {
-                LyricLabel(text: text, style: style, role: role, width: width, fit: fit, scrollEnd: lineEndsAt)
+                LyricLabel(text: text, style: style, role: role, width: width, fit: fit, scrollEnd: lineEndsAt, isPlaying: isPlaying)
                     .id("\(style.rawValue)|\(id ?? 0)|\(text)")
                     .transition(.asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity))
             }
@@ -191,7 +192,7 @@ private struct ExpandedIsland: View {
         let textWidth = model.frame.current.map { style.width(of: $0, role: .expandedCurrent) } ?? 0
         return LyricLines(frame: model.frame, style: style, currentRole: .expandedCurrent, nextRole: .expandedNext,
                           width: width, fit: .fitting(textWidth, into: width, canShrink: style.canShrink),
-                          lineStart: model.lineStart, lineEndsAt: model.lineEndsAt)
+                          lineStart: model.lineStart, lineEndsAt: model.lineEndsAt, isPlaying: model.isPlaying)
     }
 }
 

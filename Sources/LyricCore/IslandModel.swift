@@ -10,6 +10,8 @@ import Observation
         /// How long a stop or a failed read must last before the island hides.
         static let grace: TimeInterval = 2
         static let lyricsRetry: TimeInterval = 30
+        /// How long lyrics follow the clock without the player confirming it. Longer gaps mean the Mac slept.
+        static let clockTrust: TimeInterval = 10
     }
 
     /// Smaller differences are measurement noise. Following them could flip a line back and forth.
@@ -21,6 +23,8 @@ import Observation
     public private(set) var isPlaying = false
     public private(set) var artwork: Data?
     public private(set) var offset: TimeInterval = 0
+    /// Added to the offset of every song.
+    public private(set) var globalOffset: TimeInterval
     public private(set) var hasLyrics = false
     /// Song time at which the current line began, which tells repeated lines apart.
     public private(set) var lineStart: TimeInterval?
@@ -47,6 +51,7 @@ import Observation
     @ObservationIgnored private var timeline = LyricTimeline(lines: [])
     @ObservationIgnored private var lastNow = Date.distantPast
     @ObservationIgnored private var lastReadAt = Date.distantPast
+    @ObservationIgnored private var clockConfirmedAt = Date.distantPast
     @ObservationIgnored private var trackChangedAt = Date.distantPast
     @ObservationIgnored private var lyricsRequestedAt = Date.distantPast
     @ObservationIgnored private var pausedAt: Date?
@@ -61,6 +66,7 @@ import Observation
         self.player = player
         self.lyrics = lyrics
         self.offsets = offsets
+        globalOffset = offsets.global
     }
 
     /// Reads the player, then updates what is shown. Never has two reads waiting on a slow player:
@@ -114,6 +120,13 @@ import Observation
         setOffset(0, now: now)
     }
 
+    public func setGlobalOffset(_ value: TimeInterval, now: Date) {
+        offsets.global = value
+        globalOffset = value
+        update(now: now)
+        onScheduleChange?()
+    }
+
     public func send(_ command: PlayerCommand) {
         player.send(command)
     }
@@ -129,7 +142,8 @@ import Observation
     private func apply(_ newReading: PlayerReading, now: Date) {
         if case .snapshot(let snapshot) = newReading, snapshot.state != .stopped, let newTrack = snapshot.track {
             unstableSince = nil
-            if newTrack != track { startTrack(newTrack, now: now) }
+            clockConfirmedAt = now
+            if track?.isSameSong(as: newTrack) != true { startTrack(newTrack, now: now) }
             if snapshot.state == .paused { pausedAt = pausedAt ?? now } else { pausedAt = nil }
             isPlaying = snapshot.state == .playing
             if !matchesCurrentClock(snapshot) { reading = newReading }
@@ -148,7 +162,8 @@ import Observation
     }
 
     private func matchesCurrentClock(_ snapshot: PlayerSnapshot) -> Bool {
-        guard case .snapshot(let old) = reading, old.track == snapshot.track, old.state == snapshot.state else { return false }
+        guard case .snapshot(let old) = reading, old.state == snapshot.state,
+              let oldTrack = old.track, let newTrack = snapshot.track, oldTrack.isSameSong(as: newTrack) else { return false }
         return abs(old.position(at: snapshot.takenAt) - snapshot.position) < Self.clockTolerance
     }
 
@@ -214,7 +229,7 @@ import Observation
 
     private func lyricTime(at now: Date) -> TimeInterval? {
         guard hasLyrics, case .snapshot(let snapshot) = reading else { return nil }
-        return snapshot.position(at: now) + offset
+        return snapshot.position(at: now) + offset + globalOffset
     }
 
     private func update(now: Date) {
@@ -223,12 +238,14 @@ import Observation
             requestLyrics(for: track, now: now)
         }
 
-        let time = lyricTime(at: now)
-        let newFrame = time.map(timeline.frame(at:)) ?? LyricFrame(current: nil, next: nil)
-        if newFrame != frame { frame = newFrame }
-        updateLineTiming(at: time, now: now)
+        if !isPlaying || now.timeIntervalSince(clockConfirmedAt) <= Interval.clockTrust {
+            let time = lyricTime(at: now)
+            let newFrame = time.map(timeline.frame(at:)) ?? LyricFrame(current: nil, next: nil)
+            if newFrame != frame { frame = newFrame }
+            updateLineTiming(at: time, now: now)
+        }
         let newContent = IslandContent.resolve(IslandInput(
-            reading: reading, lyrics: lyricsResult, frame: newFrame,
+            reading: reading, lyrics: lyricsResult, frame: frame,
             sinceTrackChange: now.timeIntervalSince(trackChangedAt),
             sincePause: pausedAt.map(now.timeIntervalSince), isSuppressed: isBlocked || isUserHidden
         ))

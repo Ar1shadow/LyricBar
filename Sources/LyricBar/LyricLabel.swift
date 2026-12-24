@@ -11,10 +11,11 @@ struct LyricLabel: View {
     var fit = LineFit.normal
     /// When a scrolling line has to have reached its end.
     var scrollEnd: Date?
+    var isPlaying = true
 
     var body: some View {
         if fit == .scrolling {
-            ScrollingLine(text: text, style: style, role: role, width: width, end: scrollEnd)
+            ScrollingLine(text: text, style: style, role: role, width: width, end: scrollEnd, isPlaying: isPlaying)
         } else {
             LineCanvas(text: text, style: style, role: role, width: width, scale: scale)
         }
@@ -31,24 +32,35 @@ private struct ScrollingLine: View {
     let role: LineRole
     let width: CGFloat
     let end: Date?
+    let isPlaying: Bool
 
-    @State private var isAtEnd = false
+    @State private var scroll = LineScroll()
+    @State private var fraction = 0.0
 
     var body: some View {
         // Room for glyphs that lean past their own width.
         let textWidth = style.width(of: text, role: role) + 8
         LineCanvas(text: text, style: style, role: role, width: textWidth, scale: 1)
-            .offset(x: isAtEnd ? width - textWidth : 0)
+            .offset(x: (width - textWidth) * fraction)
             .frame(width: width, alignment: .leading)
             // Cuts the sides only, because script descenders reach below the line box.
             .mask { Rectangle().padding(.vertical, -LineCanvas.bleed) }
-            .onAppear {
-                // The line may have started a while ago, for example when the island is opened halfway through it.
-                let remaining = end?.timeIntervalSinceNow ?? 5
-                withAnimation(.linear(duration: max(remaining - 1, 0.5)).delay(0.5)) { isAtEnd = true }
-            }
+            .onAppear { if isPlaying { run() } }
+            .onChange(of: isPlaying) { isPlaying ? run() : stop() }
             .accessibilityElement()
             .accessibilityLabel(text)
+    }
+
+    private func run() {
+        scroll.run(at: Date(), until: end)
+        withAnimation(.linear(duration: scroll.duration).delay(scroll.delay)) { fraction = 1 }
+    }
+
+    private func stop() {
+        let now = Date()
+        scroll.stop(at: now)
+        // An animation of no length replaces the one under way, which would otherwise run on.
+        withAnimation(.linear(duration: 0)) { fraction = scroll.fraction(at: now) }
     }
 }
 

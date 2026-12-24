@@ -72,10 +72,17 @@ public actor LyricsStore {
 /// How many seconds earlier (positive) or later (negative) each track's lyrics are shown.
 @MainActor public final class OffsetStore {
     private static let defaultsKey = "lyricOffsets"
+    private static let globalKey = "globalLyricOffset"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
+    }
+
+    /// Added for every song, because sound sent over AirPlay or Bluetooth arrives late.
+    public var global: TimeInterval {
+        get { defaults.double(forKey: Self.globalKey) }
+        set { defaults.set(newValue, forKey: Self.globalKey) }
     }
 
     public subscript(key: String) -> TimeInterval {
