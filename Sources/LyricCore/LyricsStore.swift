@@ -54,6 +54,15 @@ public actor LyricsStore {
         try? JSONEncoder().encode(entry).write(to: file(for: key), options: .atomic)
     }
 
+    /// Deletes all cached lyrics. Saved offsets are kept, because the user set those by hand.
+    public func removeAll() throws {
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch CocoaError.fileNoSuchFile {
+            // Nothing has been cached yet.
+        }
+    }
+
     private func file(for key: String) -> URL {
         let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appending(path: "\(name).json")

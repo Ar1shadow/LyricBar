@@ -6,7 +6,7 @@
 
 ## 现在在哪
 
-2026-12-24: 第一版已写好并安装到 `/Applications/LyricBar.app`, 在分支 `feat/first-version`. 64 个自动测试通过, 独立审查发现的重要问题已修. 用户确认动画流畅.
+2026-12-24: 第一版已写好并安装到 `/Applications/LyricBar.app`, 在分支 `feat/first-version`. 65 个自动测试通过, 独立审查发现的重要问题已修. 用户确认动画流畅.
 
 ## 下一步
 

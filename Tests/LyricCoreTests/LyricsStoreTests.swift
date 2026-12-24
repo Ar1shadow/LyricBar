@@ -15,6 +15,22 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: file.path()))
     }
 
+    @Test func removingEverythingForgetsLyricsAndKeepsWorking() async throws {
+        let directory = temporaryDirectory()
+        let store = LyricsStore(directory: directory)
+        // Nothing has been saved yet, so there is no folder. That is not an error.
+        try await store.removeAll()
+        await store.save(.found([.init(time: 1, text: "词")]), key: "a", now: Self.now)
+        await store.save(.notFound, key: "b", now: Self.now)
+        try await store.removeAll()
+        #expect(await store.load("a", now: Self.now) == nil)
+        #expect(await store.load("b", now: Self.now) == nil)
+        #expect(!FileManager.default.fileExists(atPath: directory.path()))
+
+        await store.save(.found([.init(time: 1, text: "词")]), key: "a", now: Self.now)
+        #expect(await store.load("a", now: Self.now) == .found([.init(time: 1, text: "词")]))
+    }
+
     @Test func keyIgnoresSpellingVariantsButNotDuration() {
         let a = Track(title: "後來", artist: "A", album: "x", duration: 200.2)
         let b = Track(title: "后来", artist: "a", album: "y", duration: 199.8)

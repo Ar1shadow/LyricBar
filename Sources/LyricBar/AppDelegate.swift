@@ -7,6 +7,8 @@ import LyricCore
     private let player: any PlayerSource
     private let model: IslandModel
     private let presentation: IslandPresentation
+    /// nil in the demo, which caches nothing.
+    private let store: LyricsStore?
     private var window: IslandWindow?
     private var statusItem: NSStatusItem?
     private var timer: Timer?
@@ -16,10 +18,13 @@ import LyricCore
         if isDemo {
             player = DemoPlayer()
             lyrics = DemoLyrics()
+            store = nil
         } else {
             player = MusicPlayer()
             let directory = URL.applicationSupportDirectory.appending(path: "LyricBar/lyrics")
-            lyrics = LyricsService(client: LRCLIBClient(http: URLSessionHTTP()), store: LyricsStore(directory: directory))
+            let store = LyricsStore(directory: directory)
+            lyrics = LyricsService(client: LRCLIBClient(http: URLSessionHTTP()), store: store)
+            self.store = store
         }
         model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: .standard))
         let style = UserDefaults.standard.string(forKey: Self.styleKey).flatMap(LyricStyle.init) ?? .standard
@@ -87,6 +92,7 @@ import LyricCore
         }
         menu.addItem(.separator())
         add("暂时隐藏", #selector(toggleHidden), to: menu).state = model.isUserHidden ? .on : .off
+        if store != nil { add("清除歌词缓存", #selector(clearCache), to: menu) }
         menu.addItem(.separator())
         add("退出", #selector(quit), to: menu)
     }
@@ -107,6 +113,13 @@ import LyricCore
     @objc private func toggleHidden() {
         model.isUserHidden.toggle()
         update(refresh: !model.isUserHidden)
+    }
+
+    /// The song now playing keeps its lyrics on screen. Others are looked up again when they play.
+    @objc private func clearCache() {
+        Task {
+            do { try await store?.removeAll() } catch { NSApp.presentError(error) }
+        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
