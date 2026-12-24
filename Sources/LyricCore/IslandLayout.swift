@@ -4,6 +4,15 @@ public enum LineFit: Equatable, Sendable {
     case normal
     case shrunk(CGFloat)
     case scrolling
+
+    static let minimumScale: CGFloat = 0.8
+
+    /// Shrinks a line down to 80% before giving up and scrolling it.
+    public static func fitting(_ width: CGFloat, into available: CGFloat, canShrink: Bool) -> LineFit {
+        if width <= available { return .normal }
+        let scale = available / width
+        return canShrink && scale >= minimumScale ? .shrunk(scale) : .scrolling
+    }
 }
 
 /// Size of the island while it is not expanded.
@@ -12,7 +21,6 @@ public struct IslandLayout: Equatable, Sendable {
     public static let maximumWidth: CGFloat = 480
     public static let horizontalPadding: CGFloat = 14
     static let minimumWidth: CGFloat = 340
-    static let minimumScale: CGFloat = 0.8
 
     public let size: CGSize
     public let fit: LineFit
@@ -29,15 +37,7 @@ public struct IslandLayout: Equatable, Sendable {
         }
 
         let width = min(max(currentWidth + 2 * horizontalPadding, minimumWidth), maximumWidth)
-        let available = maximumWidth - 2 * horizontalPadding
-        let fit: LineFit
-        if currentWidth <= available {
-            fit = .normal
-        } else if canShrink, available / currentWidth >= minimumScale {
-            fit = .shrunk(available / currentWidth)
-        } else {
-            fit = .scrolling
-        }
+        let fit = LineFit.fitting(currentWidth, into: maximumWidth - 2 * horizontalPadding, canShrink: canShrink)
         return IslandLayout(size: CGSize(width: width, height: notch.height + extraHeight), fit: fit)
     }
 }

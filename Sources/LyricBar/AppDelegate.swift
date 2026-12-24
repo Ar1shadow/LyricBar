@@ -1,0 +1,112 @@
+import AppKit
+import LyricCore
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private static let styleKey = "lyricStyle"
+
+    private let player: any PlayerSource
+    private let model: IslandModel
+    private let presentation: IslandPresentation
+    private var window: IslandWindow?
+    private var statusItem: NSStatusItem?
+    private var timer: Timer?
+
+    init(isDemo: Bool) {
+        let lyrics: any LyricsProviding
+        if isDemo {
+            player = DemoPlayer()
+            lyrics = DemoLyrics()
+        } else {
+            player = MusicPlayer()
+            let directory = URL.applicationSupportDirectory.appending(path: "LyricBar/lyrics")
+            lyrics = LyricsService(client: LRCLIBClient(http: URLSessionHTTP()), store: LyricsStore(directory: directory))
+        }
+        model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: .standard))
+        let style = UserDefaults.standard.string(forKey: Self.styleKey).flatMap(LyricStyle.init) ?? .standard
+        presentation = IslandPresentation(style: style)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window = IslandWindow(model: model, presentation: presentation)
+        setUpMenu()
+        player.onChange = { [weak self] in self?.update(refresh: true) }
+        model.onLyricsArrival = { [weak self] in self?.update(refresh: false) }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update(refresh: true) }
+        }
+        update(refresh: true)
+    }
+
+    // MARK: Updating
+
+    private func update(refresh: Bool) {
+        if refresh {
+            // Starts at once so that the model knows about this read before the next one is scheduled.
+            Task.immediate {
+                await model.refresh(now: Date())
+                finishUpdate()
+            }
+        }
+        // Lines keep changing on time even while Music is slow to answer.
+        finishUpdate()
+    }
+
+    private func finishUpdate() {
+        model.advance(now: Date())
+        window?.sync()
+
+        let next = model.nextUpdate(after: Date())
+        timer?.invalidate()
+        let timer = Timer(fire: next.date, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update(refresh: next.needsRefresh) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    // MARK: Menu
+
+    private func setUpMenu() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "LyricBar")
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for style in LyricStyle.allCases {
+            let item = add(style.title, #selector(chooseStyle), to: menu)
+            item.representedObject = style.rawValue
+            item.state = style == presentation.style ? .on : .off
+        }
+        menu.addItem(.separator())
+        add("暂时隐藏", #selector(toggleHidden), to: menu).state = model.isUserHidden ? .on : .off
+        menu.addItem(.separator())
+        add("退出", #selector(quit), to: menu)
+    }
+
+    @discardableResult private func add(_ title: String, _ action: Selector, to menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+        return item
+    }
+
+    @objc private func chooseStyle(_ sender: NSMenuItem) {
+        guard let style = (sender.representedObject as? String).flatMap(LyricStyle.init) else { return }
+        presentation.style = style
+        UserDefaults.standard.set(style.rawValue, forKey: Self.styleKey)
+    }
+
+    @objc private func toggleHidden() {
+        model.isUserHidden.toggle()
+        update(refresh: !model.isUserHidden)
+    }
+
+    @objc private func quit() { NSApp.terminate(nil) }
+}
