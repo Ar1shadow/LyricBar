@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全屏歌词动效样稿</title>
+<!-- 样稿, 只用来选风格, 不会变成正式代码. 歌曲, 专辑, 歌词和封面都是编的. -->
+<style>
+@font-face { font-family: "Pixel"; src: url("../../../Support/Fonts/fusion-pixel-12px-proportional-zh_hans.otf"); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #000; }
+body { font-family: -apple-system, "PingFang SC", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+#stage { position: fixed; inset: 0; background: var(--base); transition: background 1.2s; overflow: hidden; }
+.blob { position: absolute; width: 90vmax; height: 90vmax; border-radius: 50%; filter: blur(70px); transition: background 1.2s; will-change: transform; }
+#blob0 { left: -30vmax; top: -40vmax; background: radial-gradient(closest-side, var(--c0), transparent); }
+#blob1 { right: -30vmax; top: -20vmax; background: radial-gradient(closest-side, var(--c1), transparent); }
+#blob2 { left: 10vmax; bottom: -60vmax; background: radial-gradient(closest-side, var(--c2), transparent); }
+#flash { position: absolute; inset: 0; background: radial-gradient(circle at 70% 50%, var(--c1), transparent 65%); opacity: 0; }
+#grain { position: absolute; inset: -50%; opacity: 0; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }
+body[data-theme=rock] #grain { opacity: .75; animation: grain .5s steps(4) infinite; }
+@keyframes grain { 25% { transform: translate(3%, -4%); } 50% { transform: translate(-4%, 2%); } 75% { transform: translate(2%, 4%); } }
+
+#layout { position: absolute; inset: 0 0 64px; display: grid; grid-template-columns: 36fr 64fr; gap: 5vw; padding: 5vh 5vw; align-items: center; }
+#cover { width: 100%; max-height: 62vh; aspect-ratio: 1; object-fit: contain; border-radius: 12px; display: block; filter: drop-shadow(0 24px 50px rgb(0 0 0 / .4)); }
+#song { margin-top: 22px; font-size: clamp(15px, 1.5vw, 24px); font-weight: 600; }
+#artist { margin-top: 4px; font-size: clamp(13px, 1.15vw, 18px); opacity: .7; }
+
+#lyrics { height: 100%; display: grid; grid-template-rows: 64fr 36fr; min-width: 0; }
+#now { position: relative; }
+.line { position: absolute; left: 0; right: 0; bottom: 0; font-size: var(--size); line-height: 1.18; font-weight: var(--weight); text-wrap: balance; }
+.line span { display: inline-block; white-space: pre; will-change: transform, opacity, filter; }
+#next { margin-top: 4vh; font-size: calc(var(--size) * .42); font-weight: var(--weight); opacity: .5; transition: opacity .5s; }
+.line, #next { font-family: var(--font); font-style: var(--slant, normal); text-transform: var(--case, none); letter-spacing: var(--tracking, 0); }
+
+#bar { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; display: flex; gap: 8px; align-items: center; justify-content: center; background: rgb(0 0 0 / .45); color: #fff; }
+#bar button, #bar select { font: 500 13px -apple-system, "PingFang SC", sans-serif; color: #fff; background: rgb(255 255 255 / .12); border: 0; border-radius: 99px; height: 32px; padding: 0 14px; cursor: pointer; }
+#bar button:hover, #bar select:hover { background: rgb(255 255 255 / .22); }
+#bar button[aria-pressed=true] { background: #fff; color: #111; }
+#bar :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#bar i { width: 1px; height: 20px; background: rgb(255 255 255 / .25); margin: 0 6px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="blob0" class="blob"></div><div id="blob1" class="blob"></div><div id="blob2" class="blob"></div>
+  <div id="flash"></div>
+  <div id="layout">
+    <div><canvas id="cover" width="600" height="600"></canvas><div id="song"></div><div id="artist"></div></div>
+    <div id="lyrics"><div id="now"></div><div id="next"></div></div>
+  </div>
+  <div id="grain" style="pointer-events:none"></div>
+  <div id="bar">
+    <button data-theme="dance">Dance pop</button><button data-theme="jazz">爵士</button>
+    <button data-theme="rock">摇滚</button><button data-theme="ballad">民谣</button><i></i>
+    <select id="font" aria-label="字体"><option value="">字体: 跟随风格</option><option value="standard">字体: 默认</option><option value="pixel">字体: 像素</option><option value="script">字体: 花体</option></select>
+    <button id="sound" aria-pressed="false">开声音</button><button id="full">全屏</button>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const FONTS = {
+  standard: { font: '-apple-system, "PingFang SC", sans-serif', weight: 700 },
+  pixel: { font: '"Pixel", monospace', weight: 400 },
+  script: { font: '"Snell Roundhand", "Xingkai SC", "STXingkai", cursive', weight: 700 },
+};
+// beats: 每句占几拍. 时间都从 bpm 算出来, 所以字会落在拍子上.
+const THEMES = {
+  dance: { bpm: 122, beats: 8, song: '电梯到顶楼', artist: '霓虹便利店 - 凌晨四点', size: 'clamp(40px, 6.6vw, 118px)',
+    font: { font: 'ui-rounded, "SF Pro Rounded", "PingFang SC", sans-serif', weight: 800 },
+    lines: ['灯一亮 地板就开始发烫', 'Shoes off, hands up, elevator to the sky', '别数拍子 让拍子来数你', 'We go round and round the disco sun', '再一首 再一首就回家', 'Nobody here is going home'] },
+  jazz: { bpm: 76, beats: 8, song: '雨停之前', artist: '蓝伞四重奏 - 打烊后的钢琴', size: 'clamp(36px, 5.6vw, 100px)',
+    font: { font: '"Didot", "Songti SC", serif', weight: 400, slant: 'italic' },
+    lines: ['咖啡凉了 雨还没有停', 'Slow umbrella, borrowed moon', '你把故事说到一半', 'and the saxophone finished it for you', '街灯替我们守着这张桌子', 'No hurry, darling, no hurry at all'] },
+  rock: { bpm: 142, beats: 8, song: '拆掉天花板', artist: '生锈的闪电 - 噪音许可证', size: 'clamp(46px, 7.8vw, 140px)',
+    font: { font: '"Impact", "Heiti SC", "PingFang SC", sans-serif', weight: 900, case: 'uppercase', tracking: '.01em' },
+    lines: ['把天花板 拆掉', 'Burn the quiet down', '我不想 小声说话', 'Louder than the wire', '让整条街 都醒来', 'We were never made for whispers'] },
+  ballad: { bpm: 66, beats: 8, light: true, song: '寄到山谷的信', artist: '晒麦子的人 - 北坡', size: 'clamp(38px, 6vw, 108px)',
+    font: FONTS.script,
+    lines: ['我把风 折进信封里', 'Write me when the river thaws', '山谷里的灯 一盏一盏睡着', 'I kept your chair beside the stove', '等麦子黄了 你就回来', 'and the road will know your name'] },
+};
+
+// ---------- 封面和取色 ----------
+const cover = $('cover'), g = cover.getContext('2d', { willReadFrequently: true });
+const PAINT = {
+  dance() {
+    fill('#2a0f6b'); disc(300, 330, 250, '#ff2e88'); disc(300, 330, 190, '#ff8a1f'); disc(300, 330, 130, '#ffe14a'); disc(300, 330, 66, '#17d3e6');
+    for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#17d3e6' : '#ff2e88'; g.fillRect(i * 70 - 10, 0, 36, 60 + (i * 37) % 90); }
+  },
+  jazz() {
+    fill('#12242e'); disc(410, 190, 110, '#e8a33d'); g.fillStyle = '#7a3220'; g.fillRect(0, 430, 600, 170);
+    g.strokeStyle = '#c4682b'; g.lineWidth = 16; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(150, 430, 60 + i * 44, Math.PI, 1.72 * Math.PI); g.stroke(); }
+  },
+  rock() {
+    fill('#0c0c0d'); g.save(); g.translate(300, 300); g.rotate(-.42);
+    [['#d3121f', -90, 130], ['#efeae0', 60, 44], ['#d3121f', 128, 22], ['#efeae0', -150, 18]].forEach(([c, y, h]) => { g.fillStyle = c; g.fillRect(-500, y, 1000, h); });
+    g.restore();
+  },
+  ballad() {
+    const sky = g.createLinearGradient(0, 0, 0, 600); sky.addColorStop(0, '#a9c9cf'); sky.addColorStop(1, '#f2dfb8'); fill(sky); disc(200, 210, 52, '#fbf3dc');
+    ['#86a99a', '#5f8a78', '#3c6656'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.moveTo(0, 600); for (let x = 0; x <= 600; x += 10) g.lineTo(x, 370 + i * 70 + 34 * Math.sin(x / (90 + i * 25) + i * 2)); g.lineTo(600, 600); g.fill(); });
+  },
+};
+function fill(c) { g.fillStyle = c; g.fillRect(0, 0, 600, 600); }
+function disc(x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+
+/** 从封面的像素里取三个占得多又彼此不像的颜色. 正式版对真实封面也这样做. */
+function palette() {
+  const { data } = g.getImageData(0, 0, 600, 600), bins = new Map();
+  for (let i = 0; i < data.length; i += 4 * 37) {
+    const p = [data[i], data[i + 1], data[i + 2]], key = p.map(v => v >> 5).join();
+    const b = bins.get(key) ?? { n: 0, s: [0, 0, 0] }; b.n++; p.forEach((v, k) => b.s[k] += v); bins.set(key, b);
+  }
+  const found = [...bins.values()].map(b => {
+    const c = b.s.map(v => v / b.n), max = Math.max(...c), min = Math.min(...c);
+    return { c, score: b.n * (.25 + (max - min) / (max + 1)) };
+  }).sort((a, b) => b.score - a.score);
+  const out = [];
+  for (const { c } of found) if (out.length < 3 && out.every(o => Math.hypot(...o.map((v, k) => v - c[k])) > 80)) out.push(c);
+  while (out.length < 3) out.push(out[0]);
+  return out;
+}
+const mix = (c, to, k) => `rgb(${c.map((v, i) => Math.round(v + (to[i] - v) * k)).join()})`;
+
+// ---------- 四种动法 ----------
+const rand = (a, b) => a + Math.random() * (b - a);
+const ENTER = {
+  dance: el => el.animate([{ opacity: 0, transform: 'translateY(.6em) scale(.3)' }, { opacity: 1, transform: 'translateY(-.16em) scale(1.2)', offset: .5 }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'ease-out', fill: 'both' }),
+  jazz: el => {
+    el.animate([{ opacity: 0, filter: 'blur(16px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 1500, easing: 'ease-out', fill: 'both' });
+    const y = rand(.03, .09), tilt = rand(-2.5, 2.5);
+    el.animate([{ transform: `translate(-.35em, .55em) rotate(${tilt * 3}deg)` }, { transform: 'none' }], { duration: 1900, easing: 'cubic-bezier(.1,.7,.2,1)' });
+    el.animate([{ transform: 'none' }, { transform: `translateY(${-y}em) rotate(${tilt}deg)` }], { delay: 1900, duration: rand(2200, 3400), direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
+  },
+  rock: el => { const r = rand(-3, 3); el.animate([{ opacity: 0, transform: `scale(3) rotate(${r * 4}deg)` }, { opacity: 1, transform: `scale(.94) rotate(${r}deg)`, offset: .7 }, { opacity: 1, transform: `rotate(${r}deg)` }], { duration: 170, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'both' }); setTimeout(() => shake(5), 120); },
+  ballad: el => el.animate([{ clipPath: 'inset(-30% 100% -40% -20%)' }, { clipPath: 'inset(-30% -30% -40% -20%)' }], { duration: 900, easing: 'linear', fill: 'both' }),
+};
+const LEAVE = {
+  dance: (el, i) => el.animate([{}, { opacity: 0, transform: 'translateY(-.7em) scale(.7)' }], { delay: i * 12, duration: 180, easing: 'ease-in', fill: 'forwards' }),
+  jazz: (el, i) => el.animate([{}, { opacity: 0, filter: 'blur(20px)', transform: `translate(${rand(.2, .9)}em, ${rand(-1.6, -.8)}em) rotate(${rand(-14, 14)}deg) scale(1.25)` }], { delay: i * 45, duration: 1900, easing: 'ease-in-out', fill: 'forwards' }),
+  rock: el => el.animate([{}, { opacity: 0 }], { duration: 40, fill: 'forwards' }),
+  ballad: (el, i) => el.animate([{}, { opacity: 0 }], { delay: i * 20, duration: 1000, easing: 'ease-out', fill: 'forwards' }),
+};
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function shake(px) { if (!calm) $('layout').animate([{ transform: `translate(${rand(-px, px)}px, ${px}px)` }, { transform: `translate(${rand(-px, px)}px, ${-px / 2}px)` }, { transform: 'none' }], { duration: 130 }); }
+
+function onBeat(n) {
+  const spans = [...document.querySelectorAll('.line.on span.shown')];
+  if (theme === 'dance' && !calm) {
+    spans.forEach((el, i) => el.animate([{ transform: 'none' }, { transform: `translateY(${(i + n) % 2 ? -.2 : -.08}em) scale(1.05)`, offset: .3 }, { transform: 'none' }], { duration: 330, delay: i * 9, easing: 'ease-out' }));
+    cover.animate([{ transform: 'scale(1.035)' }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+    $('flash').animate([{ opacity: .55 }, { opacity: 0 }], { duration: 420, easing: 'ease-out' });
+  }
+  if (theme === 'rock' && n % 4 === 0) { shake(9); if (!calm) $('flash').animate([{ opacity: .5 }, { opacity: 0 }], { duration: 160 }); }
+  drum(n);
+}
+
+// ---------- 时间轴 ----------
+let theme, startedAt, lineIndex, lastBeat, line, tokens;
+/** 英文按词, 中文按字. */
+const split = text => text.match(/[A-Za-z',]+\s*|[^A-Za-z\s]\s*/g);
+
+function show(name) {
+  theme = name; const t = THEMES[name]; document.body.dataset.theme = name;
+  document.querySelectorAll('#bar [data-theme]').forEach(b => b.setAttribute('aria-pressed', b.dataset.theme === name));
+  PAINT[name](); $('song').textContent = t.song; $('artist').textContent = t.artist;
+  const colors = palette(), s = $('stage').style, to = t.light ? [255, 255, 255] : [0, 0, 0];
+  const strength = { dance: .22, jazz: .22, rock: .62, ballad: .5 }[name];
+  colors.forEach((c, i) => s.setProperty('--c' + i, mix(c, to, strength)));
+  s.setProperty('--base', mix(colors[0], to, t.light ? .62 : name === "jazz" ? .4 : .72));
+  document.body.style.setProperty('--ink', t.light ? mix(colors.reduce((a, b) => a[0] + a[1] + a[2] < b[0] + b[1] + b[2] ? a : b), [0, 0, 0], .72) : '#fff');
+  applyFont(); $('now').replaceChildren(); line = null; lineIndex = -1; lastBeat = -1; startedAt = performance.now();
+}
+function applyFont() {
+  const f = FONTS[$('font').value] ?? THEMES[theme].font, s = $('lyrics').style;
+  s.setProperty('--font', f.font); s.setProperty('--weight', f.weight); s.setProperty('--size', THEMES[theme].size);
+  s.setProperty('--slant', f.slant ?? 'normal'); s.setProperty('--case', f.case ?? 'none'); s.setProperty('--tracking', f.tracking ?? 0);
+}
+function newLine(i) {
+  const t = THEMES[theme];
+  if (line) { const old = line; old.classList.remove('on'); [...old.children].forEach((el, k) => LEAVE[theme](el, k)); setTimeout(() => old.remove(), 3200); }
+  line = document.createElement('div'); line.className = 'line on';
+  tokens = split(t.lines[i % t.lines.length]).map(text => { const el = document.createElement('span'); el.textContent = text; el.style.opacity = 0; line.append(el); return el; });
+  $('now').append(line); $('next').textContent = t.lines[(i + 1) % t.lines.length];
+}
+function frame(now) {
+  const t = THEMES[theme], beat = (now - startedAt) / 60000 * t.bpm;
+  const i = Math.floor(beat / t.beats), inside = beat - i * t.beats;
+  if (i !== lineIndex) { lineIndex = i; newLine(i); }
+  // 舞曲和摇滚的字落在半拍上, 爵士故意晚一点点, 民谣匀速写出来.
+  const step = Math.min((t.beats * .62) / tokens.length, 1), grid = theme === 'dance' || theme === 'rock' ? .5 : 0;
+  tokens.forEach((el, k) => {
+    let at = k * step; if (grid) at = Math.floor(at / grid) * grid + (k * step % grid) * .25; if (theme === 'jazz') at += .12 * (k % 3);
+    if (inside >= at && !el.classList.contains('shown')) { el.classList.add('shown'); el.style.opacity = 1; ENTER[calm ? 'ballad' : theme](el); }
+  });
+  const b = Math.floor(beat); if (b !== lastBeat) { lastBeat = b; onBeat(b); }
+  const speed = { dance: .5, jazz: .16, rock: .3, ballad: .05 }[theme] * (calm ? 0 : 1), s = now / 1000 * speed;
+  for (let k = 0; k < 3; k++) $('blob' + k).style.transform = `translate(${12 * Math.sin(s + k * 2)}vmax, ${9 * Math.cos(s * .8 + k)}vmax)`;
+  requestAnimationFrame(frame);
+}
+
+// ---------- 用来感受拍子的简单鼓声 ----------
+let audio;
+function hit(freq, end, length, volume, type = 'sine', delay = 0) {
+  const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + delay; o.type = type;
+  o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(end, t + length); v.gain.setValueAtTime(volume, t); v.gain.exponentialRampToValueAtTime(.0001, t + length);
+  o.connect(v).connect(audio.destination); o.start(t); o.stop(t + length);
+}
+function noise(length, volume, cutoff, delay = 0) {
+  const n = audio.sampleRate * length, b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), v = audio.createGain(); s.buffer = b; f.type = 'highpass'; f.frequency.value = cutoff; v.gain.value = volume;
+  s.connect(f).connect(v).connect(audio.destination); s.start(audio.currentTime + delay);
+}
+function drum(n) {
+  if (audio?.state !== 'running') return; const half = 30 / THEMES[theme].bpm;
+  if (theme === 'dance') { hit(150, 45, .22, .5); noise(.05, .12, 8000, half); if (n % 2) noise(.12, .16, 1800); }
+  if (theme === 'jazz') { noise(.25, .05, 6000); if (n % 2) noise(.08, .05, 7000, half * 1.33); hit([98, 123, 147, 165][n % 4], [98, 123, 147, 165][n % 4], .6, .16, 'triangle'); }
+  if (theme === 'rock') { n % 2 ? noise(.2, .3, 900) : hit(120, 40, .2, .6); noise(.04, .1, 7000, half); hit(n % 8 < 4 ? 82 : 98, n % 8 < 4 ? 82 : 98, .3, .08, 'sawtooth'); }
+  if (theme === 'ballad') { const f = [196, 247, 294, 392, 330, 294, 247, 220][n % 8]; hit(f, f, 1.4, .1, 'triangle'); }
+}
+
+document.querySelectorAll('#bar [data-theme]').forEach(b => b.onclick = () => show(b.dataset.theme));
+$('font').onchange = applyFont;
+$('sound').onclick = async () => {
+  audio ??= new AudioContext(); const on = $('sound').getAttribute('aria-pressed') !== 'true';
+  await (on ? audio.resume() : audio.suspend()); $('sound').setAttribute('aria-pressed', on); $('sound').textContent = on ? '关声音' : '开声音';
+};
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+addEventListener('keydown', e => { const name = Object.keys(THEMES)[+e.key - 1]; if (name) show(name); });
+show(THEMES[location.hash.slice(1)] ? location.hash.slice(1) : 'dance');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
