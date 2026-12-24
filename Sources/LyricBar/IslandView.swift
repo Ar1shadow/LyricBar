@@ -6,6 +6,8 @@ import SwiftUI
     var isExpanded = false
     var notch = CGSize(width: 185, height: 32)
     var style: LyricStyle
+    /// Opens the same menu as the menu bar icon, which the island or the notch can cover.
+    @ObservationIgnored var showMenu: () -> Void = {}
 
     init(style: LyricStyle) { self.style = style }
 }
@@ -169,6 +171,15 @@ private struct ExpandedIsland: View {
         .frame(width: width)
         .padding(.top, presentation.notch.height)
         .frame(width: IslandLayout.expandedWidth, alignment: .top)
+        .overlay(alignment: .topTrailing) {
+            Button(action: presentation.showMenu) {
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(RoundButtonStyle(diameter: 26))
+            .accessibilityLabel("菜单")
+            .padding(.top, 4)
+            .padding(.trailing, 20)
+        }
         .fixedSize()
     }
 
@@ -260,12 +271,13 @@ private struct OffsetControls: View {
 }
 
 private struct RoundButtonStyle: ButtonStyle {
+    var diameter: CGFloat = 34
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
+            .frame(width: diameter, height: diameter)
             .background(.white.opacity(configuration.isPressed ? 0.28 : isHovered ? 0.16 : 0), in: .circle)
             .contentShape(.circle)
             .onHover { isHovered = $0 }

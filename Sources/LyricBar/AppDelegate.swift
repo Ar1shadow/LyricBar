@@ -75,6 +75,7 @@ import LyricCore
         menu.delegate = self
         item.menu = menu
         statusItem = item
+        presentation.showMenu = { menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
