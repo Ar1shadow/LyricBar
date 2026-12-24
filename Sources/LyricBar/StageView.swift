@@ -7,10 +7,14 @@ struct StageView: View {
     let look: () -> StageLook
     /// False while nobody can see it, which stops all motion.
     let isActive: () -> Bool
+    /// Drawn at the bottom in the colours of the cover.
+    let controls: (CoverPalette) -> AnyView
 
     @State private var art: Art
 
-    init(state: @escaping () -> StageState, look: @escaping () -> StageLook, isActive: @escaping () -> Bool = { true }) {
+    init(state: @escaping () -> StageState, look: @escaping () -> StageLook, isActive: @escaping () -> Bool = { true },
+         controls: @escaping (CoverPalette) -> AnyView = { _ in AnyView(EmptyView()) }) {
+        self.controls = controls
         self.state = state
         self.look = look
         self.isActive = isActive
@@ -31,6 +35,7 @@ struct StageView: View {
                 .padding(.horizontal, size.width * 0.05)
             }
             .frame(width: size.width, height: size.height)
+            .overlay(alignment: .bottom) { controls(art.palette) }
         }
         .ignoresSafeArea()
         .task(id: ArtKey(cover: state.cover?.id, motion: look.motion)) {

@@ -22,14 +22,13 @@ struct StageScreen: View {
 
     var body: some View {
         let state = state()
-        StageView(state: self.state, look: look, isActive: isActive)
-            .overlay(alignment: .bottom) {
-                StageControls(state: state, look: look(), actions: actions)
-                    .padding(.bottom, 32)
-                    .opacity(pointer.isRecent ? 1 : 0)
-                    .allowsHitTesting(pointer.isRecent)
-                    .animation(.easeOut(duration: 0.25), value: pointer.isRecent)
-            }
+        StageView(state: self.state, look: look, isActive: isActive) { palette in
+            AnyView(StageControls(state: state, look: look(), palette: palette, actions: actions)
+                .padding(.bottom, 32)
+                .opacity(pointer.isRecent ? 1 : 0)
+                .allowsHitTesting(pointer.isRecent)
+                .animation(.easeOut(duration: pointer.isRecent ? 0.25 : 0.6), value: pointer.isRecent))
+        }
             .contentShape(.rect)
             .onContinuousHover(coordinateSpace: .global) { phase in
                 if case .active(let location) = phase { pointer.moved(to: location) }
@@ -85,13 +84,16 @@ private struct SongOffset: Equatable {
     }
 }
 
-private struct StageControls: View {
+struct StageControls: View {
     let state: StageState
     let look: StageLook
+    let palette: CoverPalette
     let actions: StageActions
 
+    private var ink: Color { Color(palette.ink) }
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             button("backward.fill", "上一首", .player(.previous))
             button(state.clock.isPlaying ? "pause.fill" : "play.fill", state.clock.isPlaying ? "暂停" : "播放", .player(.playPause))
             button("forward.fill", "下一首", .player(.next))
@@ -113,17 +115,17 @@ private struct StageControls: View {
             divider
             button("xmark", "退出全屏歌词", .close)
         }
-        .buttonStyle(StageButtonStyle())
-        .padding(6)
-        .background(.black.opacity(0.62), in: .capsule)
-        .overlay { Capsule().strokeBorder(.white.opacity(0.14)) }
-        .environment(\.colorScheme, .dark)
+        .buttonStyle(StageButtonStyle(ink: ink))
+        .padding(5)
+        // Only a hint of a bar, in the colour of the lyrics, so that it belongs to the picture.
+        .background(ink.opacity(0.07), in: .capsule)
+        .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .fixedSize()
     }
 
     private var offsetText: String { state.offset == 0 ? "0 秒" : String(format: "%+.1f 秒", state.offset) }
 
-    private var divider: some View { Rectangle().fill(.white.opacity(0.18)).frame(width: 1, height: 20).padding(.horizontal, 4) }
+    private var divider: some View { Rectangle().fill(ink.opacity(0.15)).frame(width: 1, height: 16).padding(.horizontal, 4) }
 
     private func button(_ symbol: String, _ label: String, _ command: StageCommand) -> some View {
         Button { actions.send(command) } label: { Image(systemName: symbol) }
@@ -138,25 +140,32 @@ private struct StageControls: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Text("\(name): \(value[keyPath: title])")
+            HStack(spacing: 5) {
+                Text(name).opacity(0.65)
+                Text(value[keyPath: title])
+            }
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityValue(value[keyPath: title])
     }
 }
 
 private struct StageButtonStyle: ButtonStyle {
+    let ink: Color
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(.white.opacity(isEnabled ? 1 : 0.35))
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(ink.opacity(!isEnabled ? 0.3 : isHovered ? 1 : 0.8))
             .padding(.horizontal, 12)
             .frame(minWidth: 40)
-            .frame(height: 36)
-            .background(.white.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.28 : isHovered ? 0.16 : 0), in: .capsule)
+            .frame(height: 32)
+            .background(ink.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.22 : isHovered ? 0.12 : 0), in: .capsule)
             .contentShape(.capsule)
             .onHover { isHovered = $0 }
     }

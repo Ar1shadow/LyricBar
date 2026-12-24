@@ -35,6 +35,7 @@ import SwiftUI
         ]
         try save(states, columns: 2, to: folder.appending(path: "states.png"))
         try writeStages(to: folder)
+        try await writeControls(to: folder)
     }
 
     // MARK: Full screen
@@ -70,6 +71,26 @@ import SwiftUI
             state.status = status
             if status != .titleOnly { state.track = nil }
             try write(name, state, look(.jazz))
+        }
+    }
+
+    /// Menus are AppKit controls, which only a window can draw.
+    private static func writeControls(to directory: URL) async throws {
+        let actions = StageActions(send: { _ in }, resetOffset: {}, setMotion: { _ in }, setStrength: { _ in }, setFont: { _ in })
+        let covers = MotionStyle.allCases.map { ($0, StageSamples.Cover(rawValue: $0.rawValue)!) } + [(.folk, .black), (.folk, .white), (.jazz, .white)]
+        for (style, cover) in covers {
+            let state = stage(style, StageSamples.lines(style)[1], after: "", at: 3.5, cover: StageSamples.cover(cover))
+            let look = StageLook(motion: style, strength: .medium, font: .followStyle)
+            let view = NSHostingView(rootView: StageView(state: { state }, look: { look }, controls: { palette in
+                AnyView(StageControls(state: state, look: look, palette: palette, actions: actions).padding(.bottom, 32))
+            }))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 949), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+            view.cacheDisplay(in: view.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(to: directory.appending(path: "controls-\(cover)-\(style).png"))
         }
     }
 
