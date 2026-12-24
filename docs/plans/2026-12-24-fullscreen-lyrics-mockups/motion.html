@@ -18,10 +18,10 @@ body { font-family: -apple-system, "PingFang SC", sans-serif; color: var(--ink);
 #flash { position: absolute; inset: 0; background: radial-gradient(circle at 70% 50%, var(--c1), transparent 65%); opacity: 0; }
 #grain { position: absolute; inset: -50%; opacity: 0; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E"); }
-body[data-theme=rock] #grain { opacity: .75; animation: grain .5s steps(4) infinite; }
+body[data-theme=rock] #grain { opacity: .4; animation: grain .8s steps(4) infinite; }
 @keyframes grain { 25% { transform: translate(3%, -4%); } 50% { transform: translate(-4%, 2%); } 75% { transform: translate(2%, 4%); } }
 
-#layout { position: absolute; inset: 0 0 64px; display: grid; grid-template-columns: 36fr 64fr; gap: 5vw; padding: 5vh 5vw; align-items: center; }
+#layout { position: absolute; inset: 0 0 64px; display: grid; grid-template-columns: 32fr 60fr; gap: 10vw; padding: 5vh 5vw; align-items: center; }
 #cover { width: 100%; max-height: 62vh; aspect-ratio: 1; object-fit: contain; border-radius: 12px; display: block; filter: drop-shadow(0 24px 50px rgb(0 0 0 / .4)); }
 #song { margin-top: 22px; font-size: clamp(15px, 1.5vw, 24px); font-weight: 600; }
 #artist { margin-top: 4px; font-size: clamp(13px, 1.15vw, 18px); opacity: .7; }
@@ -29,6 +29,7 @@ body[data-theme=rock] #grain { opacity: .75; animation: grain .5s steps(4) infin
 #lyrics { height: 100%; display: grid; grid-template-rows: 64fr 36fr; min-width: 0; }
 #now { position: relative; }
 .line { position: absolute; left: 0; right: 0; bottom: 0; font-size: var(--size); line-height: 1.18; font-weight: var(--weight); text-wrap: balance; }
+.line { transform-origin: 0 100%; }
 .line span { display: inline-block; white-space: pre; will-change: transform, opacity, filter; }
 #next { margin-top: 4vh; font-size: calc(var(--size) * .42); font-weight: var(--weight); opacity: .5; transition: opacity .5s; }
 .line, #next { font-family: var(--font); font-style: var(--slant, normal); text-transform: var(--case, none); letter-spacing: var(--tracking, 0); }
@@ -66,16 +67,16 @@ const FONTS = {
 };
 // beats: 每句占几拍. 时间都从 bpm 算出来, 所以字会落在拍子上.
 const THEMES = {
-  dance: { bpm: 122, beats: 8, song: '电梯到顶楼', artist: '霓虹便利店 - 凌晨四点', size: 'clamp(40px, 6.6vw, 118px)',
+  dance: { bpm: 122, beats: 8, song: '电梯到顶楼', artist: '霓虹便利店 - 凌晨四点', size: 'clamp(38px, 5.6vw, 100px)',
     font: { font: 'ui-rounded, "SF Pro Rounded", "PingFang SC", sans-serif', weight: 800 },
     lines: ['灯一亮 地板就开始发烫', 'Shoes off, hands up, elevator to the sky', '别数拍子 让拍子来数你', 'We go round and round the disco sun', '再一首 再一首就回家', 'Nobody here is going home'] },
   jazz: { bpm: 76, beats: 8, song: '雨停之前', artist: '蓝伞四重奏 - 打烊后的钢琴', size: 'clamp(36px, 5.6vw, 100px)',
     font: { font: '"Didot", "Songti SC", serif', weight: 400, slant: 'italic' },
     lines: ['咖啡凉了 雨还没有停', 'Slow umbrella, borrowed moon', '你把故事说到一半', 'and the saxophone finished it for you', '街灯替我们守着这张桌子', 'No hurry, darling, no hurry at all'] },
-  rock: { bpm: 142, beats: 8, song: '拆掉天花板', artist: '生锈的闪电 - 噪音许可证', size: 'clamp(46px, 7.8vw, 140px)',
-    font: { font: '"Impact", "Heiti SC", "PingFang SC", sans-serif', weight: 900, case: 'uppercase', tracking: '.01em' },
-    lines: ['把天花板 拆掉', 'Burn the quiet down', '我不想 小声说话', 'Louder than the wire', '让整条街 都醒来', 'We were never made for whispers'] },
-  ballad: { bpm: 66, beats: 8, light: true, song: '寄到山谷的信', artist: '晒麦子的人 - 北坡', size: 'clamp(38px, 6vw, 108px)',
+  rock: { bpm: 108, beats: 8, song: '星期天的唱片店', artist: '橘子汽船 - 楼上的邻居', size: 'clamp(36px, 5.1vw, 92px)',
+    font: { font: '"Rockwell", "PingFang SC", serif', weight: 700 },
+    lines: ['把窗户打开 让吉他晒太阳', 'Marmalade morning, nowhere to be', '楼下的猫 也跟着点头', 'She paints her Mondays tangerine', '我们坐着沙发 飘过屋顶', 'Oh, what a lovely way to lose the time'] },
+  ballad: { bpm: 66, beats: 8, light: true, song: '寄到山谷的信', artist: '晒麦子的人 - 北坡', size: 'clamp(36px, 5.6vw, 100px)',
     font: FONTS.script,
     lines: ['我把风 折进信封里', 'Write me when the river thaws', '山谷里的灯 一盏一盏睡着', 'I kept your chair beside the stove', '等麦子黄了 你就回来', 'and the road will know your name'] },
 };
@@ -92,9 +93,9 @@ const PAINT = {
     g.strokeStyle = '#c4682b'; g.lineWidth = 16; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(150, 430, 60 + i * 44, Math.PI, 1.72 * Math.PI); g.stroke(); }
   },
   rock() {
-    fill('#0c0c0d'); g.save(); g.translate(300, 300); g.rotate(-.42);
-    [['#d3121f', -90, 130], ['#efeae0', 60, 44], ['#d3121f', 128, 22], ['#efeae0', -150, 18]].forEach(([c, y, h]) => { g.fillStyle = c; g.fillRect(-500, y, 1000, h); });
-    g.restore();
+    fill('#efdcae'); const colors = ['#d9582b', '#e9a52f', '#2f7d78'];
+    for (let i = 0; i < 24; i++) { g.fillStyle = colors[i % 3]; g.beginPath(); g.moveTo(300, 380); g.arc(300, 380, 620, i * Math.PI / 12, (i + .62) * Math.PI / 12); g.fill(); }
+    disc(300, 380, 150, '#efdcae'); disc(300, 380, 128, '#8c2f1f'); disc(300, 380, 44, '#e9a52f'); disc(300, 380, 9, '#efdcae');
   },
   ballad() {
     const sky = g.createLinearGradient(0, 0, 0, 600); sky.addColorStop(0, '#a9c9cf'); sky.addColorStop(1, '#f2dfb8'); fill(sky); disc(200, 210, 52, '#fbf3dc');
@@ -113,7 +114,7 @@ function palette() {
   }
   const found = [...bins.values()].map(b => {
     const c = b.s.map(v => v / b.n), max = Math.max(...c), min = Math.min(...c);
-    return { c, score: b.n * (.25 + (max - min) / (max + 1)) };
+    return { c, score: b.n * (.04 + (max - min) / (max + 1)) };
   }).sort((a, b) => b.score - a.score);
   const out = [];
   for (const { c } of found) if (out.length < 3 && out.every(o => Math.hypot(...o.map((v, k) => v - c[k])) > 80)) out.push(c);
@@ -132,17 +133,21 @@ const ENTER = {
     el.animate([{ transform: `translate(-.35em, .55em) rotate(${tilt * 3}deg)` }, { transform: 'none' }], { duration: 1900, easing: 'cubic-bezier(.1,.7,.2,1)' });
     el.animate([{ transform: 'none' }, { transform: `translateY(${-y}em) rotate(${tilt}deg)` }], { delay: 1900, duration: rand(2200, 3400), direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
   },
-  rock: el => { const r = rand(-3, 3); el.animate([{ opacity: 0, transform: `scale(3) rotate(${r * 4}deg)` }, { opacity: 1, transform: `scale(.94) rotate(${r}deg)`, offset: .7 }, { opacity: 1, transform: `rotate(${r}deg)` }], { duration: 170, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'both' }); setTimeout(() => shake(5), 120); },
+  rock: el => {
+    const tilt = rand(-1.4, 1.4), a = 'var(--c0)', b = 'var(--c2)';
+    // 从上面落下, 过一点再弹回, 像拨过一根弦. 两层错开的颜色慢慢对齐, 像套色没印准的海报.
+    el.animate([{ opacity: 0, transform: `translateY(-.42em) rotate(${tilt * 4}deg)` }, { opacity: 1, transform: `translateY(.07em) rotate(${-tilt}deg)`, offset: .55 }, { opacity: 1, transform: `rotate(${tilt}deg)` }], { duration: 520, easing: 'ease-out', fill: 'both' });
+    el.animate([{ textShadow: `.16em .05em 0 ${a}, -.14em -.03em 0 ${b}` }, { textShadow: `.045em .035em 0 ${a}, 0 0 0 ${b}` }], { duration: 1100, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'both' });
+  },
   ballad: el => el.animate([{ clipPath: 'inset(-30% 100% -40% -20%)' }, { clipPath: 'inset(-30% -30% -40% -20%)' }], { duration: 900, easing: 'linear', fill: 'both' }),
 };
 const LEAVE = {
   dance: (el, i) => el.animate([{}, { opacity: 0, transform: 'translateY(-.7em) scale(.7)' }], { delay: i * 12, duration: 180, easing: 'ease-in', fill: 'forwards' }),
   jazz: (el, i) => el.animate([{}, { opacity: 0, filter: 'blur(20px)', transform: `translate(${rand(.2, .9)}em, ${rand(-1.6, -.8)}em) rotate(${rand(-14, 14)}deg) scale(1.25)` }], { delay: i * 45, duration: 1900, easing: 'ease-in-out', fill: 'forwards' }),
-  rock: el => el.animate([{}, { opacity: 0 }], { duration: 40, fill: 'forwards' }),
+  rock: (el, i) => el.animate([{}, { opacity: 0, transform: 'translateY(.35em)' }], { delay: i * 18, duration: 420, easing: 'ease-in', fill: 'forwards' }),
   ballad: (el, i) => el.animate([{}, { opacity: 0 }], { delay: i * 20, duration: 1000, easing: 'ease-out', fill: 'forwards' }),
 };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-function shake(px) { if (!calm) $('layout').animate([{ transform: `translate(${rand(-px, px)}px, ${px}px)` }, { transform: `translate(${rand(-px, px)}px, ${-px / 2}px)` }, { transform: 'none' }], { duration: 130 }); }
 
 function onBeat(n) {
   const spans = [...document.querySelectorAll('.line.on span.shown')];
@@ -151,7 +156,8 @@ function onBeat(n) {
     cover.animate([{ transform: 'scale(1.035)' }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
     $('flash').animate([{ opacity: .55 }, { opacity: 0 }], { duration: 420, easing: 'ease-out' });
   }
-  if (theme === 'rock' && n % 4 === 0) { shake(9); if (!calm) $('flash').animate([{ opacity: .5 }, { opacity: 0 }], { duration: 160 }); }
+  // 每两拍换一边, 像台下的人跟着晃.
+  if (theme === 'rock' && n % 2 === 0 && !calm) line?.animate([{ transform: `rotate(${n % 4 ? -.7 : .7}deg)` }, { transform: `rotate(${n % 4 ? .7 : -.7}deg)` }], { duration: 120000 / THEMES.rock.bpm, easing: 'ease-in-out', fill: 'both' });
   drum(n);
 }
 
@@ -165,9 +171,9 @@ function show(name) {
   document.querySelectorAll('#bar [data-theme]').forEach(b => b.setAttribute('aria-pressed', b.dataset.theme === name));
   PAINT[name](); $('song').textContent = t.song; $('artist').textContent = t.artist;
   const colors = palette(), s = $('stage').style, to = t.light ? [255, 255, 255] : [0, 0, 0];
-  const strength = { dance: .22, jazz: .22, rock: .62, ballad: .5 }[name];
+  const strength = { dance: .22, jazz: .22, rock: .3, ballad: .5 }[name];
   colors.forEach((c, i) => s.setProperty('--c' + i, mix(c, to, strength)));
-  s.setProperty('--base', mix(colors[0], to, t.light ? .62 : name === "jazz" ? .4 : .72));
+  s.setProperty('--base', mix(colors[0], to, t.light ? .62 : ({ jazz: .4, rock: .5 }[name] ?? .72)));
   document.body.style.setProperty('--ink', t.light ? mix(colors.reduce((a, b) => a[0] + a[1] + a[2] < b[0] + b[1] + b[2] ? a : b), [0, 0, 0], .72) : '#fff');
   applyFont(); $('now').replaceChildren(); line = null; lineIndex = -1; lastBeat = -1; startedAt = performance.now();
 }
@@ -187,14 +193,14 @@ function frame(now) {
   const t = THEMES[theme], beat = (now - startedAt) / 60000 * t.bpm;
   const i = Math.floor(beat / t.beats), inside = beat - i * t.beats;
   if (i !== lineIndex) { lineIndex = i; newLine(i); }
-  // 舞曲和摇滚的字落在半拍上, 爵士故意晚一点点, 民谣匀速写出来.
+  // 舞曲的字落在半拍上, 摇滚也是但动作更松, 爵士故意晚一点点, 民谣匀速写出来.
   const step = Math.min((t.beats * .62) / tokens.length, 1), grid = theme === 'dance' || theme === 'rock' ? .5 : 0;
   tokens.forEach((el, k) => {
     let at = k * step; if (grid) at = Math.floor(at / grid) * grid + (k * step % grid) * .25; if (theme === 'jazz') at += .12 * (k % 3);
     if (inside >= at && !el.classList.contains('shown')) { el.classList.add('shown'); el.style.opacity = 1; ENTER[calm ? 'ballad' : theme](el); }
   });
   const b = Math.floor(beat); if (b !== lastBeat) { lastBeat = b; onBeat(b); }
-  const speed = { dance: .5, jazz: .16, rock: .3, ballad: .05 }[theme] * (calm ? 0 : 1), s = now / 1000 * speed;
+  const speed = { dance: .5, jazz: .16, rock: .26, ballad: .05 }[theme] * (calm ? 0 : 1), s = now / 1000 * speed;
   for (let k = 0; k < 3; k++) $('blob' + k).style.transform = `translate(${12 * Math.sin(s + k * 2)}vmax, ${9 * Math.cos(s * .8 + k)}vmax)`;
   requestAnimationFrame(frame);
 }
@@ -215,7 +221,7 @@ function drum(n) {
   if (audio?.state !== 'running') return; const half = 30 / THEMES[theme].bpm;
   if (theme === 'dance') { hit(150, 45, .22, .5); noise(.05, .12, 8000, half); if (n % 2) noise(.12, .16, 1800); }
   if (theme === 'jazz') { noise(.25, .05, 6000); if (n % 2) noise(.08, .05, 7000, half * 1.33); hit([98, 123, 147, 165][n % 4], [98, 123, 147, 165][n % 4], .6, .16, 'triangle'); }
-  if (theme === 'rock') { n % 2 ? noise(.2, .3, 900) : hit(120, 40, .2, .6); noise(.04, .1, 7000, half); hit(n % 8 < 4 ? 82 : 98, n % 8 < 4 ? 82 : 98, .3, .08, 'sawtooth'); }
+  if (theme === 'rock') { n % 2 ? noise(.12, .12, 1500) : hit(110, 48, .16, .35); noise(.05, .06, 7000, half); const f = [131, 165, 196, 220][n % 4]; hit(f, f, .5, .12, 'triangle'); }
   if (theme === 'ballad') { const f = [196, 247, 294, 392, 330, 294, 247, 220][n % 8]; hit(f, f, 1.4, .1, 'triangle'); }
 }
 
