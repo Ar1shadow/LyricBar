@@ -58,7 +58,13 @@ import SwiftUI
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.collectionBehavior = [.fullScreenPrimary]
-        window.contentView = NSHostingView(rootView: StageView(state: { [song] in song.state }, look: { [song] in song.look }))
+        let hint = seconds == nil ? "1 Dance pop   2 爵士   3 摇滚   4 民谣   |   5 白   6 黑   7 黑白封面   |   Esc 退出" : ""
+        window.contentView = NSHostingView(rootView: StageView(state: { [song] in song.state }, look: { [song] in song.look })
+            .overlay(alignment: .bottom) {
+                Text(hint).font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(.black.opacity(hint.isEmpty ? 0 : 0.5), in: .capsule).padding(.bottom, 24)
+            })
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         // Asked for while the app is still launching, full screen is refused.
