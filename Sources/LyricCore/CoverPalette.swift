@@ -59,7 +59,7 @@ public struct CoverPalette: Equatable, Sendable {
     public static func make(pixels: [RGB], style: MotionStyle) -> CoverPalette {
         let found = prominentColors(in: pixels)
         let first = found.first ?? fallback
-        let isLight = style == .folk
+        let isLight = style == .folk && !found.isEmpty
         let target = isLight ? RGB.white : .black
         let ink = isLight ? darkInk(from: found + [first]) : .white
         let amounts = switch style {

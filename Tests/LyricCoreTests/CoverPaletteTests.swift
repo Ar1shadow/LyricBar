@@ -38,7 +38,7 @@ import Testing
     @Test(arguments: covers) func onlyFolkIsLight(cover: [RGB]) {
         for style in MotionStyle.allCases {
             let palette = CoverPalette.make(pixels: cover, style: style)
-            #expect(palette.isLight == (style == .folk))
+            #expect(palette.isLight == (style == .folk && !cover.isEmpty))
             if style != .folk { #expect(palette.ink == Self.white) }
         }
     }
@@ -78,6 +78,9 @@ import Testing
     @Test(arguments: MotionStyle.allCases) func badImagesFallBackToGray(style: MotionStyle) {
         let fallback = CoverPalette.make(pixels: [], style: style)
         #expect(abs(fallback.base.red - fallback.base.blue) < 0.05)
+        // Dark for every style, because the picture shown instead of the cover is dark too.
+        #expect(!fallback.isLight)
+        #expect(fallback.base.red < 0.3)
         for data in [nil, Data(), Data("not an image".utf8), Self.png(0, 0, 0, alpha: 0)] {
             #expect(CoverPalette.make(imageData: data, style: style) == fallback)
         }

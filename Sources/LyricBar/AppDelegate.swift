@@ -9,7 +9,9 @@ import LyricCore
     private let presentation: IslandPresentation
     /// nil in the demo, which caches nothing.
     private let store: LyricsStore?
+    private let looks = AlbumLookStore(defaults: .standard)
     private var window: IslandWindow?
+    private var stage: StageWindow?
     private var statusItem: NSStatusItem?
     private var timer: Timer?
 
@@ -33,6 +35,7 @@ import LyricCore
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window = IslandWindow(model: model, presentation: presentation)
+        setUpStage()
         setUpMenu()
         player.onChange = { [weak self] in self?.update(refresh: true) }
         model.onScheduleChange = { [weak self] in self?.update(refresh: false) }
@@ -61,6 +64,7 @@ import LyricCore
     private func finishUpdate() {
         model.advance(now: Date())
         window?.sync()
+        stage?.keepDisplayOn(StageAwake.keepsDisplayOn(isVisible: model.isStageVisible, state: model.stage, now: Date()))
 
         let next = model.nextUpdate(after: Date())
         timer?.invalidate()
@@ -69,6 +73,38 @@ import LyricCore
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    // MARK: Full screen
+
+    private func setUpStage() {
+        let actions = StageActions(
+            send: { [weak self] in self?.perform($0) },
+            resetOffset: { [model] in model.resetOffset(now: Date()) },
+            setMotion: { [model, looks] motion in model.stage.track.map { looks.setMotion(motion, for: $0) } },
+            setStrength: { [model, looks] strength in model.stage.track.map { looks.setStrength(strength, for: $0) } },
+            setFont: { [model, looks] font in model.stage.track.map { looks.setFont(font, for: $0) } })
+        let screen = StageScreen(state: { [model] in model.stage }, look: { [model, looks] in looks.look(for: model.stage.track) },
+                                 isActive: { [model] in model.isStageVisible }, actions: actions)
+        let stage = StageWindow(content: screen) { [weak self] in self?.perform($0) }
+        stage.onVisibilityChange = { [weak self] isVisible in
+            self?.model.isStageVisible = isVisible
+            self?.update(refresh: isVisible)
+        }
+        self.stage = stage
+    }
+
+    private func perform(_ command: StageCommand) {
+        switch command {
+        case .player(let command): model.send(command)
+        case .nudge(let seconds): model.adjustOffset(by: seconds, now: Date())
+        case .close: stage?.close()
+        }
+    }
+
+    @objc private func toggleStage() {
+        guard let stage else { return }
+        if stage.isOpen { stage.close() } else { stage.open() }
     }
 
     // MARK: Menu
@@ -85,6 +121,8 @@ import LyricCore
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        add("全屏歌词", #selector(toggleStage), to: menu).state = stage?.isOpen == true ? .on : .off
+        menu.addItem(.separator())
         for style in LyricStyle.allCases {
             let item = add(style.title, #selector(chooseStyle), to: menu)
             item.representedObject = style.rawValue

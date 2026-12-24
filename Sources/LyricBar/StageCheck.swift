@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Shows invented songs in full screen, for `--stage-check [style] [seconds]`.
 /// Keys: 1 to 4 choose a style, 5 to 7 a white, black, or black and white cover, Esc quits.
-@MainActor final class StageCheck: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class StageCheck: NSObject, NSApplicationDelegate {
     @MainActor @Observable final class Song {
         var state = StageState.idle
         var look: StageLook
@@ -15,7 +15,7 @@ import SwiftUI
 
     private let song: Song
     private let seconds: TimeInterval?
-    private var window: NSWindow?
+    private var stage: StageWindow?
     private var timeline = LyricTimeline(lines: [])
     private var startedAt = Date()
     private var coverID = 0
@@ -39,7 +39,7 @@ import SwiftUI
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.press(event) }
-            return nil
+            return event
         }
         guard let seconds else { return }
         // Entering full screen is animated by the system and would count as late frames.
@@ -52,26 +52,19 @@ import SwiftUI
     }
 
     private func open() {
-        let window = NSWindow(contentRect: NSScreen.main!.visibleFrame, styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.collectionBehavior = [.fullScreenPrimary]
         let hint = seconds == nil ? "1 Dance pop   2 爵士   3 摇滚   4 民谣   |   5 白   6 黑   7 黑白封面   |   Esc 退出" : ""
-        window.contentView = NSHostingView(rootView: StageView(state: { [song] in song.state }, look: { [song] in song.look })
+        let content = StageView(state: { [song] in song.state }, look: { [song] in song.look })
             .overlay(alignment: .bottom) {
                 Text(hint).font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(.black.opacity(hint.isEmpty ? 0 : 0.5), in: .capsule).padding(.bottom, 24)
-            })
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+            }
+        let stage = StageWindow(content: content) { if $0 == .close { NSApp.terminate(nil) } }
+        self.stage = stage
         // Asked for while the app is still launching, full screen is refused.
         Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
-            MainActor.assumeIsolated { window.toggleFullScreen(nil) }
+            MainActor.assumeIsolated { stage.open() }
         }
-        self.window = window
     }
 
     private func play(_ style: MotionStyle, cover: StageSamples.Cover) {
@@ -100,7 +93,6 @@ import SwiftUI
     }
 
     private func press(_ event: NSEvent) {
-        if event.keyCode == 53 { NSApp.terminate(nil) }
         guard let number = Int(event.charactersIgnoringModifiers ?? "") else { return }
         switch number {
         case 1...4:
@@ -115,7 +107,7 @@ import SwiftUI
 
     private func startMeasuring() {
         processorAtStart = Self.processorTime
-        link = window?.contentView?.displayLink(target: self, selector: #selector(frame))
+        link = stage?.window?.contentView?.displayLink(target: self, selector: #selector(frame))
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
         link?.add(to: .main, forMode: .common)
     }
@@ -134,7 +126,7 @@ import SwiftUI
         let processor = (Self.processorTime - processorAtStart) / seconds * 100
         print(String(format: "%@: %d frames, late %.2f%%, longest %.0f ms, CPU %.1f%%, full screen %@", song.look.motion.rawValue, frames,
                      Double(lateFrames) / Double(max(frames, 1)) * 100, longest * 1000, processor,
-                     window?.styleMask.contains(.fullScreen) == true ? "yes" : "no"))
+                     stage?.window?.styleMask.contains(.fullScreen) == true ? "yes" : "no"))
         exit(0)
     }
 
