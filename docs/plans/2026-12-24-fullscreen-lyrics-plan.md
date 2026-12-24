@@ -7,7 +7,7 @@
 | 任务 | 状态 | 备注 |
 |---|---|---|
 | 1 实测全屏窗口 | 未开始 | 需要用户在场. 不通过就停下 |
-| 2 断词, 排版, 每句的起止时间 | 未开始 |  |
+| 2 断词, 排版, 每句的起止时间 | 完成 |  |
 | 3 动效的计算 | 未开始 |  |
 | 4 取色 | 未开始 |  |
 | 5 画面, 实测动效 | 未开始 | 需要用户对照样稿. 不通过就停下 |
@@ -55,7 +55,7 @@
 ```
 Sources/LyricCore/
   WordSplitter.swift    一句 -> 逐个出现的词或字
-  LineFit.swift         分行和缩小字号
+  RowFit.swift         分行和缩小字号
   LyricTimeline.swift   (改) 上一句, 当前句和各自的起止时间
   MotionStyle.swift     四种风格, 三档强度, 曲风对应
   LineTiming.swift      每个词什么时候出现和离开
@@ -132,19 +132,19 @@ git add -A && git commit -m "docs: record full-screen window results"
 ### Task 2: 断词, 排版, 每句的起止时间
 
 **Files:**
-- Create: `Sources/LyricCore/WordSplitter.swift`, `LineFit.swift`
+- Create: `Sources/LyricCore/WordSplitter.swift`, `RowFit.swift`
 - Modify: `Sources/LyricCore/LyricTimeline.swift`
-- Test: `Tests/LyricCoreTests/WordSplitterTests.swift`, `LineFitTests.swift`, `LyricTimelineTests.swift`
+- Test: `Tests/LyricCoreTests/WordSplitterTests.swift`, `RowFitTests.swift`, `LyricTimelineTests.swift`
 
 **Interfaces:**
 - Produces (全部 `public`, `Sendable`):
 
 ```swift
 enum WordSplitter { static func split(_ text: String) -> [String] }   // 拼起来等于原文
-struct LineFit: Equatable {
+struct RowFit: Equatable {
     let scale: Double; let rows: [Range<Int>]; let isTruncated: Bool
     static let smoothScales: [Double]   // 1, 0.95 ... 0.6
-    static func fit(maxWidth: Double, scales: [Double], widths: (Double) -> [Double]) -> LineFit
+    static func fit(maxWidth: Double, scales: [Double], widths: (Double) -> [Double]) -> RowFit
 }
 struct TimedLine: Equatable { let text: String; let start: TimeInterval; let end: TimeInterval? }
 struct StageLines: Equatable { let previous: TimedLine?; let current: TimedLine?; let next: String? }
@@ -174,15 +174,15 @@ extension LyricTimeline { func stageLines(at time: TimeInterval) -> StageLines }
 
 ```swift
 @Test func balancesTwoRows() {
-    let fit = LineFit.fit(maxWidth: 500, scales: LineFit.smoothScales) { Array(repeating: 100 * $0, count: 6) }
-    #expect(fit == LineFit(scale: 1, rows: [0..<3, 3..<6], isTruncated: false))
+    let fit = RowFit.fit(maxWidth: 500, scales: RowFit.smoothScales) { Array(repeating: 100 * $0, count: 6) }
+    #expect(fit == RowFit(scale: 1, rows: [0..<3, 3..<6], isTruncated: false))
 }
 @Test func shrinksToThreeRows() {   // 0.9 时一行 4 个, 0.8 时一行 5 个
-    let fit = LineFit.fit(maxWidth: 400, scales: [1, 0.9, 0.8, 0.7, 0.6]) { Array(repeating: 100 * $0, count: 15) }
+    let fit = RowFit.fit(maxWidth: 400, scales: [1, 0.9, 0.8, 0.7, 0.6]) { Array(repeating: 100 * $0, count: 15) }
     #expect(fit.scale == 0.8 && fit.rows.count == 3 && !fit.isTruncated)
 }
 @Test func truncatesAtTheSmallestSize() {
-    let fit = LineFit.fit(maxWidth: 400, scales: [1, 0.6]) { Array(repeating: 100 * $0, count: 40) }
+    let fit = RowFit.fit(maxWidth: 400, scales: [1, 0.6]) { Array(repeating: 100 * $0, count: 40) }
     #expect(fit.scale == 0.6 && fit.rows.count == 3 && fit.isTruncated)
 }
 @Test func oneWordWiderThanTheScreenStillFitsARow()   // [2000 * scale], maxWidth 400: 一行, isTruncated == true
@@ -212,8 +212,8 @@ extension LyricTimeline { func stageLines(at time: TimeInterval) -> StageLines }
 
 - [ ] **Step 4: 运行, 确认失败**
 
-Run: `swift test --filter "WordSplitter|LineFit|LyricTimeline"`
-Expected: 编译失败, 提示找不到 `WordSplitter`, `LineFit`, `stageLines`.
+Run: `swift test --filter "WordSplitter|RowFit|LyricTimeline"`
+Expected: 编译失败, 提示找不到 `WordSplitter`, `RowFit`, `stageLines`.
 
 - [ ] **Step 5: 实现**
 

@@ -47,6 +47,45 @@ import Testing
         #expect(timeline.frame(at: 2) == LyricFrame(current: "原文", next: "下一句"))
     }
 
+    @Test func stageLinesKeepTheSameEndForTheWholeLine() {
+        for time in [20.0, 23.9, 24.5, 26.9] {   // the blank at 24 is not an interlude
+            #expect(Self.timeline.stageLines(at: time) == StageLines(
+                previous: TimedLine(text: "甲", start: 10, end: 20), current: TimedLine(text: "乙", start: 20, end: 27), next: "丙"))
+        }
+    }
+
+    @Test func stageLinesInAnInterlude() {
+        #expect(Self.timeline.stageLines(at: 32) == StageLines(
+            previous: TimedLine(text: "丙", start: 27, end: 30), current: nil, next: "丁"))
+    }
+
+    @Test func lastLineHasNoEnd() {
+        #expect(Self.timeline.stageLines(at: 50) == StageLines(
+            previous: TimedLine(text: "丙", start: 27, end: 30), current: TimedLine(text: "丁", start: 40, end: nil), next: nil))
+    }
+
+    @Test func nothingBeforeTheFirstLine() {
+        #expect(Self.timeline.stageLines(at: 5) == StageLines(previous: nil, current: nil, next: "甲"))
+        #expect(LyricTimeline(lines: []).stageLines(at: 5) == StageLines(previous: nil, current: nil, next: nil))
+    }
+
+    @Test func sameTimestampTranslationIsNotTheNextStart() {
+        let timeline = LyricTimeline(lines: [
+            .init(time: 10, text: "原文"), .init(time: 10, text: "译文"),
+            .init(time: 14, text: "下一句"), .init(time: 14, text: "下一句的译文"), .init(time: 18, text: "第三句"),
+        ])
+        #expect(timeline.stageLines(at: 12) == StageLines(
+            previous: nil, current: TimedLine(text: "原文", start: 10, end: 14), next: "下一句"))
+        #expect(timeline.stageLines(at: 19).previous == TimedLine(text: "下一句", start: 14, end: 18))
+    }
+
+    @Test func stageLinesAgreeWithTheFrame() {
+        for time in stride(from: 0.0, through: 50, by: 0.5) {
+            let lines = Self.timeline.stageLines(at: time), frame = Self.timeline.frame(at: time)
+            #expect(lines.current?.text == frame.current && lines.next == frame.next)
+        }
+    }
+
     @Test func emptyTimelineHasNoLines() {
         #expect(LyricTimeline(lines: []).frame(at: 3) == LyricFrame(current: nil, next: nil))
     }
