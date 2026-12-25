@@ -1,6 +1,6 @@
 # LyricBar
 
-在 Mac 刘海处显示 Apple Music 当前歌词. 平时两行, 鼠标停在刘海上会展开, 可以看歌曲信息, 切歌, 暂停, 调歌词快慢. 也可以全屏显示: 左边封面, 右边歌词, 背景颜色跟着封面变.
+在 Mac 刘海处显示 Apple Music 当前歌词. 平时两行, 鼠标停在刘海上会展开, 可以看歌曲信息, 切歌, 暂停, 调歌词快慢. 也可以全屏显示: 左边封面, 右边歌词, 背景颜色跟着封面变. 用唱机放黑胶时, 选好专辑也能跟着显示歌词.
 
 需要带刘海的 Mac, macOS 26 或更高.
 
@@ -38,16 +38,41 @@ scripts/build-app.sh --install
 - **字体**: 跟随风格, 默认, 像素, 花体.
 - **跟着鼓点**: 只有 Dance pop 有, 默认关闭. 打开后系统会询问是否允许录制系统声音. LyricBar 只听 "音乐" 的声音, 只在这台电脑上分析, 不保存, 不上传. 先听几秒才会开始跳. 节奏拿不准的歌不跳, 只轻轻起伏.
 
+## 放黑胶
+
+在菜单里选 "放黑胶...", 或在全屏歌词的控制条里把来源换成 "黑胶".
+
+1. 搜索专辑, 点开. 放过的唱片会留在列表里, 断网也能用.
+2. 看一下翻面的位置. 软件先猜在一半时间处, 和手里的唱片不一样就点歌曲旁边的 "翻面" 改掉. 改一次就会记住.
+3. 点 "从第一首开始", 或点想从哪首开始. 唱针落下时按一次空格. 之后歌词自己走到这一面结束.
+4. 翻面后, 唱针落下时再按一次空格.
+
+歌词对不准时按 `←` 或 `→`. 唱机转速都有一点误差, 软件会从你的微调里学会, 以后就很少需要调.
+
+| 按键 | 放黑胶时的作用 |
+|---|---|
+| 空格 | 唱针落下, 暂停, 继续 |
+| `N` | 下一首现在开始. 停在翻面处但其实不用翻面时, 按它接着走 |
+| `P` | 这首歌现在开始. 开头 3 秒内是上一首. 软件没停就走过了翻面处时, 翻好面按它, 位置会记住 |
+
+LyricBar 不听唱机的声音, 不用麦克风. 搜索时, 搜索的文字和地区会发给 Apple 的 iTunes 接口. 打开一张专辑时, 会向 LRCLIB 查询专辑里每首歌的歌词. 放过的唱片存在 `~/Library/Application Support/LyricBar/records`. 右键点列表里的唱片可以删除它.
+
 ## 卸载
 
 把软件拖到废纸篓不会删除它的数据. 想删干净:
 
-1. 在菜单里点 "清除歌词缓存", 再退出软件.
+1. 退出软件, 删除 `~/Library/Application Support/LyricBar`. 里面是歌词缓存和放过的唱片.
 2. 把 `/Applications/LyricBar.app` 拖到废纸篓.
 3. 删除设置 (字体风格, 每首歌的快慢, 每张专辑的全屏风格):
 
 ```bash
 defaults delete local.lyricbar.app
+```
+
+4. 收回允许过的权限:
+
+```bash
+tccutil reset All local.lyricbar.app
 ```
 
 ## 开发
@@ -56,7 +81,7 @@ defaults delete local.lyricbar.app
 swift test
 ```
 
-- `LyricBar --demo`: 用自编歌曲演示, 不需要 "音乐".
+- `LyricBar --demo`: 用自编歌曲和唱片演示, 不需要 "音乐" 和网络.
 - `LyricBar --snapshot <目录>`: 把各种风格和状态画成图片.
 - `LyricBar --stage-check [dance|jazz|rock|folk] [秒数]`: 用自编歌曲放全屏动效. 写了秒数就测掉帧和 CPU, 然后退出.
 - `LyricBar --probe`: 打印从 "音乐" 读到的内容.
@@ -66,5 +91,6 @@ swift test
 ## 来源
 
 - 歌词来自 [LRCLIB](https://lrclib.net). 只发送歌名, 歌手, 专辑和时长. 找到的歌词缓存在 `~/Library/Application Support/LyricBar/lyrics`.
+- 黑胶的专辑, 曲目和封面来自 Apple 的 iTunes 搜索接口, 不需要账号.
 - 像素字体是 [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font), SIL OFL 1.1, 许可证见 `Support/Fonts/OFL.txt`.
 - 判断全屏用了未公开的系统接口, macOS 更新后可能失效.
