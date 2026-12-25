@@ -9,41 +9,59 @@ import LyricCore
     private let presentation: IslandPresentation
     /// nil in the demo, which caches nothing.
     private let store: LyricsStore?
-    private let looks = AlbumLookStore(defaults: .standard)
-    private let beats = MusicBeats()
+    private let stage: StageController
     private var window: IslandWindow?
-    private var stage: StageWindow?
     private var statusItem: NSStatusItem?
     private var timer: Timer?
 
     init(isDemo: Bool) {
-        let lyrics: any LyricsProviding
+        let lyrics: any LyricsProviding, catalog: AlbumCatalog, shelf: RecordShelf, defaults: UserDefaults
+        let recordLyrics: (LyricsStore) -> any LyricsProviding
         if isDemo {
             player = DemoPlayer()
             lyrics = DemoLyrics()
             store = nil
+            catalog = AlbumCatalog(http: DemoRecords(), region: "US")
+            shelf = RecordShelf(directory: FileManager.default.temporaryDirectory.appending(path: "LyricBar-demo-\(UUID().uuidString)"))
+            defaults = DemoRecords.defaults()
+            recordLyrics = { _ in DemoRecords() }
         } else {
             player = MusicPlayer()
             let directory = URL.applicationSupportDirectory.appending(path: "LyricBar/lyrics")
             let store = LyricsStore(directory: directory)
             lyrics = LyricsService(client: LRCLIBClient(http: URLSessionHTTP()), store: store)
             self.store = store
+            catalog = AlbumCatalog(http: URLSessionHTTP(), region: Locale.current.region?.identifier ?? "US")
+            shelf = RecordShelf(directory: URL.applicationSupportDirectory.appending(path: "LyricBar/records"))
+            defaults = .standard
+            recordLyrics = { LyricsService(client: LRCLIBClient(http: URLSessionHTTP()), store: $0) }
         }
         model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: .standard))
+        let vinyl = VinylModel(shelf: shelf, defaults: defaults, offsets: OffsetStore(defaults: defaults), provider: recordLyrics) { album in
+            guard let url = album.coverURL else { return nil }
+            return await catalog.cover(url, side: 1000)
+        }
+        stage = StageController(model: model, vinyl: vinyl, browser: RecordBrowser(vinyl: vinyl, catalog: catalog, shelf: shelf))
         let style = UserDefaults.standard.string(forKey: Self.styleKey).flatMap(LyricStyle.init) ?? .standard
         presentation = IslandPresentation(style: style)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window = IslandWindow(model: model, presentation: presentation)
-        setUpStage()
+        stage.onChange = { [weak self] in self?.update(refresh: $0) }
         setUpMenu()
+        NSApp.mainMenu = Self.editMenu()
         player.onChange = { [weak self] in self?.update(refresh: true) }
         model.onScheduleChange = { [weak self] in self?.update(refresh: false) }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.update(refresh: true) }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stage.sleep() }
         }
         update(refresh: true)
     }
@@ -65,10 +83,7 @@ import LyricCore
     private func finishUpdate() {
         model.advance(now: Date())
         window?.sync()
-        // Only dance lyrics move with the beat, so nothing listens for the other styles.
-        beats.update(isNeeded: model.isStageVisible && model.stage.clock.isPlaying && looks.look(for: model.stage.track).motion == .dance,
-                     song: model.stage.track?.key, delay: max(0, -model.globalOffset))
-        stage?.keepDisplayOn(StageAwake.keepsDisplayOn(isVisible: model.isStageVisible, state: model.stage, now: Date()))
+        stage.update()
 
         let next = model.nextUpdate(after: Date())
         timer?.invalidate()
@@ -79,44 +94,9 @@ import LyricCore
         self.timer = timer
     }
 
-    // MARK: Full screen
+    @objc private func toggleStage() { stage.toggle() }
 
-    private func setUpStage() {
-        let actions = StageActions(
-            send: { [weak self] in self?.perform($0) },
-            resetOffset: { [model] in model.resetOffset(now: Date()) },
-            setMotion: { [weak self, model, looks] motion in
-                model.stage.track.map { looks.setMotion(motion, for: $0) }
-                self?.update(refresh: false)
-            },
-            setStrength: { [model, looks] strength in model.stage.track.map { looks.setStrength(strength, for: $0) } },
-            setFont: { [model, looks] font in model.stage.track.map { looks.setFont(font, for: $0) } },
-            toggleBeat: { [weak self, beats] in
-                beats.isOn.toggle()
-                self?.update(refresh: false)
-            })
-        let screen = StageScreen(state: { [model] in model.stage }, look: { [model, looks] in looks.look(for: model.stage.track) },
-                                 isActive: { [model] in model.isStageVisible }, beats: beats, actions: actions)
-        let stage = StageWindow(content: screen) { [weak self] in self?.perform($0) }
-        stage.onVisibilityChange = { [weak self] isVisible in
-            self?.model.isStageVisible = isVisible
-            self?.update(refresh: isVisible)
-        }
-        self.stage = stage
-    }
-
-    private func perform(_ command: StageCommand) {
-        switch command {
-        case .player(let command): model.send(command)
-        case .nudge(let seconds): model.adjustOffset(by: seconds, now: Date())
-        case .close: stage?.close()
-        }
-    }
-
-    @objc private func toggleStage() {
-        guard let stage else { return }
-        if stage.isOpen { stage.close() } else { stage.open() }
-    }
+    @objc private func playRecord() { stage.openVinyl() }
 
     // MARK: Menu
 
@@ -132,7 +112,8 @@ import LyricCore
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        add("全屏歌词", #selector(toggleStage), to: menu).state = stage?.isOpen == true ? .on : .off
+        add("全屏歌词", #selector(toggleStage), to: menu).state = stage.isOpen ? .on : .off
+        add("放黑胶...", #selector(playRecord), to: menu)
         menu.addItem(.separator())
         for style in LyricStyle.allCases {
             let item = add(style.title, #selector(chooseStyle), to: menu)
@@ -161,6 +142,20 @@ import LyricCore
         let parent = NSMenuItem(title: "所有歌的快慢", action: nil, keyEquivalent: "")
         parent.submenu = choices
         menu.addItem(parent)
+    }
+
+    /// Never seen, because LyricBar has no menu bar, but without it Command-V does nothing in a text field.
+    private static func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "编辑")
+        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut), keyEquivalent: "x")
+        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste), keyEquivalent: "v")
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let item = NSMenuItem()
+        item.submenu = edit
+        let menu = NSMenu()
+        menu.addItem(item)
+        return menu
     }
 
     @discardableResult private func add(_ title: String, _ action: Selector, to menu: NSMenu) -> NSMenuItem {

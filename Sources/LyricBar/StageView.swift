@@ -8,15 +8,18 @@ struct StageView: View {
     /// False while nobody can see it, which stops all motion.
     let isActive: () -> Bool
     let beat: StageBeat
+    /// Offered while Music plays nothing.
+    let playRecord: (() -> Void)?
     /// Drawn at the bottom in the colours of the cover.
     let controls: (CoverPalette) -> AnyView
 
     @State private var art: Art
 
     init(state: @escaping () -> StageState, look: @escaping () -> StageLook, isActive: @escaping () -> Bool = { true },
-         beat: StageBeat = StageBeat(),
+         playRecord: (() -> Void)? = nil, beat: StageBeat = StageBeat(),
          controls: @escaping (CoverPalette) -> AnyView = { _ in AnyView(EmptyView()) }) {
         self.beat = beat
+        self.playRecord = playRecord
         self.controls = controls
         self.state = state
         self.look = look
@@ -33,7 +36,7 @@ struct StageView: View {
                 HStack(spacing: size.width * 0.1) {
                     CoverColumn(art: art, track: state.track, screen: size, isMoving: look.motion == .dance && isActive && state.clock.isPlaying, beat: beat)
                         .frame(width: size.width * 0.28)
-                    LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive, beat: beat)
+                    LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive, beat: beat, playRecord: playRecord)
                         .frame(width: size.width * 0.52)
                 }
                 .padding(.horizontal, size.width * 0.05)
@@ -128,6 +131,7 @@ private struct LyricColumn: View {
     let screen: CGSize
     let isActive: Bool
     let beat: StageBeat
+    let playRecord: (() -> Void)?
 
     /// Rockwell is wide, so it is set a little smaller.
     private var fontSize: CGFloat { screen.width * (look.motion == .rock && look.font == .followStyle ? 0.051 : 0.056) }
@@ -148,7 +152,10 @@ private struct LyricColumn: View {
             case .flip:
                 NeedleCard(prompt: "翻面, 唱针落下时按空格", track: state.track, hint: "这里不用翻面? 按 N 继续", look: look, fontSize: fontSize)
             case .idle:
-                Text("在 \"音乐\" 里放一首歌").font(.system(size: fontSize * 0.5, weight: .semibold))
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("在 \"音乐\" 里放一首歌").font(.system(size: fontSize * 0.5, weight: .semibold))
+                    if let playRecord { Button("放黑胶", action: playRecord).controlSize(.large) }
+                }
             case .permissionNeeded:
                 VStack(alignment: .leading, spacing: 20) {
                     Text("需要允许控制音乐").font(.system(size: fontSize * 0.5, weight: .semibold))

@@ -36,6 +36,7 @@ import SwiftUI
         try save(states, columns: 2, to: folder.appending(path: "states.png"))
         try writeStages(to: folder)
         try await writeControls(to: folder)
+        try await writePicker(to: folder)
     }
 
     // MARK: Full screen
@@ -67,31 +68,78 @@ import SwiftUI
             }
         }
         var state = stage(.jazz, "", after: "", at: 0, cover: nil)
-        for (name, status) in [("title", StageStatus.titleOnly), ("idle", .idle), ("permission", .permissionNeeded)] {
+        for (name, status) in [("title", StageStatus.titleOnly), ("needle", .needle), ("flip", .flip), ("idle", .idle), ("permission", .permissionNeeded)] {
             state.status = status
-            if status != .titleOnly { state.track = nil }
+            if status == .idle { state.track = nil }
             try write(name, state, look(.jazz))
         }
     }
 
     /// Menus are AppKit controls, which only a window can draw.
     private static func writeControls(to directory: URL) async throws {
-        let actions = StageActions(send: { _ in }, resetOffset: {}, setMotion: { _ in }, setStrength: { _ in }, setFont: { _ in }, toggleBeat: {})
+        let actions = StageActions(send: { _ in }, resetOffset: {}, setMotion: { _ in }, setStrength: { _ in }, setFont: { _ in }, toggleBeat: {},
+                                   setSource: { _ in }, changeRecord: {})
         let covers = MotionStyle.allCases.map { ($0, StageSamples.Cover(rawValue: $0.rawValue)!) } + [(.folk, .black), (.folk, .white), (.jazz, .white)]
         for (style, cover) in covers {
             let state = stage(style, StageSamples.lines(style)[1], after: "", at: 3.5, cover: StageSamples.cover(cover))
             let look = StageLook(motion: style, strength: .medium, font: .followStyle)
-            let view = NSHostingView(rootView: StageView(state: { state }, look: { look }, controls: { palette in
-                AnyView(StageControls(state: state, look: look, palette: palette, followsBeat: true, isDeaf: style == .dance, actions: actions).padding(.bottom, 32))
-            }))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1512, height: 949), styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = view
-            try? await Task.sleep(for: .milliseconds(300))
-            guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
-            view.cacheDisplay(in: view.bounds, to: image)
-            try image.representation(using: .png, properties: [:])?.write(to: directory.appending(path: "controls-\(cover)-\(style).png"))
+            let view = StageView(state: { state }, look: { look }, controls: { palette in
+                AnyView(StageControls(state: state, look: look, palette: palette, source: style == .rock ? .vinyl : .music, followsBeat: true, isDeaf: style == .dance, actions: actions).padding(.bottom, 32))
+            })
+            try await saveWindow(view, to: directory.appending(path: "controls-\(cover)-\(style).png"))
         }
+    }
+
+    private static func writePicker(to directory: URL) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "LyricBar-snapshots-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let shelf = RecordShelf(directory: folder), catalog = AlbumCatalog(http: DemoRecords(), region: "US"), defaults = DemoRecords.defaults()
+        let vinyl = VinylModel(shelf: shelf, defaults: defaults, offsets: OffsetStore(defaults: defaults), provider: { _ in DemoRecords() }, cover: { _ in nil })
+        func write(_ name: String, _ browser: RecordBrowser, width: CGFloat = 1512, height: CGFloat = 949) async throws {
+            try await saveWindow(RecordPicker(browser: browser) {}, width: width, height: height, wait: 900, to: directory.appending(path: "picker-\(name).png"))
+        }
+        let browser = RecordBrowser(vinyl: vinyl, catalog: catalog, shelf: shelf)
+        try await write("empty", browser)
+        browser.text = "a"
+        browser.search()
+        try await write("results", browser)
+        browser.text = "zzz"
+        browser.search()
+        try await write("nothing", browser)
+
+        let lengths = [262, 183, 207, 188, 285, 467, 185, 165, 243, 96, 73, 79, 118, 91, 95, 139, 26].map(TimeInterval.init)
+        let long = Album(id: 9, title: "A Rather Long Album Title That Needs Several Lines (Super Deluxe Edition)", artist: "The Paper Lanterns & Friends",
+                         genre: "Rock", year: 1969, coverURL: URL(string: "https://example.test/1/100x100bb.jpg"),
+                         tracks: lengths.enumerated().map { AlbumTrack(title: $0.offset == 3 ? "这首歌的名字特别特别长 用来检查会不会挤到时长和翻面按钮 and then some more words" : "Song \($0.offset + 1)",
+                                                                       artist: $0.offset == 5 ? "Someone Else" : "The Paper Lanterns & Friends", duration: $0.element) })
+        vinyl.look(at: long, now: Date())
+        for (name, width, height) in [("songs", 1512, 949), ("songs-1080", 1920, 1080), ("songs-1440", 2560, 1440)] as [(String, CGFloat, CGFloat)] {
+            try await write(name, browser, width: width, height: height)
+        }
+        vinyl.start(at: 0, now: Date())
+        for id in 1...3 {
+            guard let summary = try? await catalog.search("").first(where: { $0.id == id }), let album = try? await catalog.album(summary) else { continue }
+            vinyl.look(at: album, now: Date())
+            vinyl.start(at: 0, now: Date())
+        }
+        browser.text = ""
+        try await write("shelf", browser)
+
+        let offline = RecordBrowser(vinyl: vinyl, catalog: AlbumCatalog(http: NoNetwork(), region: "US"), shelf: shelf)
+        offline.text = "a"
+        offline.search()
+        try await write("offline", offline)
+    }
+
+    private static func saveWindow(_ content: some View, width: CGFloat = 1512, height: CGFloat = 949, wait: Int = 300, to file: URL) async throws {
+        let view = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        try? await Task.sleep(for: .milliseconds(wait))
+        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        view.cacheDisplay(in: view.bounds, to: image)
+        try image.representation(using: .png, properties: [:])?.write(to: file)
     }
 
     /// A song stopped `time` seconds into a line of four seconds.
@@ -155,4 +203,8 @@ private struct FixedLyrics: LyricsProviding {
     let lines: [LyricLine]?
 
     func lyrics(for track: Track, now: Date) async -> LyricsResult { lines.map(LyricsResult.found) ?? .notFound }
+}
+
+private struct NoNetwork: HTTPFetching {
+    func get(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
 }

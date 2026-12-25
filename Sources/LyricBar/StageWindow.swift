@@ -11,6 +11,7 @@ import SwiftUI
     private(set) var window: NSWindow?
 
     private let content: AnyView
+    private let isPicking: () -> Bool
     private let onCommand: (StageCommand) -> Void
     private var displayID: CGDirectDisplayID?
     private var previousApp: NSRunningApplication?
@@ -20,8 +21,10 @@ import SwiftUI
     private var isChanging = false
     private var activity: (any NSObjectProtocol)?
 
-    init(content: some View, onCommand: @escaping (StageCommand) -> Void) {
+    /// While `isPicking`, keys are for typing.
+    init(content: some View, isPicking: @escaping () -> Bool = { false }, onCommand: @escaping (StageCommand) -> Void) {
         self.content = AnyView(content)
+        self.isPicking = isPicking
         self.onCommand = onCommand
         super.init()
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -37,7 +40,12 @@ import SwiftUI
     }
 
     func open() {
-        guard window == nil else { return }
+        if let window {
+            // Goes back to its desktop.
+            guard !isClosing else { return }
+            NSApp.activate()
+            return window.makeKeyAndOrderFront(nil)
+        }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         previousApp = NSWorkspace.shared.frontmostApplication
         displayID = screen.displayID
@@ -45,6 +53,7 @@ import SwiftUI
         let window = KeyWindow(contentRect: screen.visibleFrame, styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                                backing: .buffered, defer: false)
         window.onCommand = onCommand
+        window.isPicking = isPicking
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -149,12 +158,15 @@ import SwiftUI
 /// Handles its keys before any button can, so that Space never presses the button that was clicked last.
 private final class KeyWindow: NSWindow {
     var onCommand: ((StageCommand) -> Void)?
+    var isPicking: () -> Bool = { false }
 
     override func sendEvent(_ event: NSEvent) {
         guard event.type == .keyDown else { return super.sendEvent(event) }
+        let isPicking = isPicking(), isComposing = (firstResponder as? NSTextView)?.hasMarkedText() ?? false
         func command(isRepeat: Bool) -> StageCommand? {
             StageKeys.command(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers ?? "", isRepeat: isRepeat,
-                              hasModifiers: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]))
+                              hasModifiers: !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+                              isPicking: isPicking, isComposing: isComposing)
         }
         if let command = command(isRepeat: event.isARepeat) {
             onCommand?(command)

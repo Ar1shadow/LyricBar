@@ -31,4 +31,16 @@ import Testing
             #expect(command(code, characters, hasModifiers: true) == nil)
         }
     }
+
+    @Test func leavesTypingToThePicker() {
+        func picking(_ keyCode: UInt16, _ characters: String, isComposing: Bool = false) -> StageCommand? {
+            StageKeys.command(keyCode: keyCode, characters: characters, isRepeat: false, hasModifiers: false, isPicking: true, isComposing: isComposing)
+        }
+        for (code, characters) in [(49, " "), (45, "n"), (35, "p"), (123, ""), (124, "")] as [(UInt16, String)] {
+            #expect(picking(code, characters) == nil)
+        }
+        #expect(picking(53, "") == .close)
+        // Esc takes back what an input method has not finished yet.
+        #expect(picking(53, "", isComposing: true) == nil)
+    }
 }

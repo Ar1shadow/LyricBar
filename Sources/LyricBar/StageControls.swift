@@ -10,6 +10,8 @@ struct StageActions {
     let setStrength: @MainActor @Sendable (MotionStrength) -> Void
     let setFont: @MainActor @Sendable (StageFont) -> Void
     let toggleBeat: () -> Void
+    let setSource: @MainActor @Sendable (StageSource) -> Void
+    let changeRecord: () -> Void
 }
 
 /// The full-screen picture with a control bar that comes and goes with the pointer.
@@ -17,20 +19,45 @@ struct StageScreen: View {
     let state: () -> StageState
     let look: () -> StageLook
     let isActive: () -> Bool
+    let source: () -> StageSource
+    let isPicking: () -> Bool
+    let suggestsRestart: () -> Bool
     let beats: MusicBeats
+    let browser: RecordBrowser
     let actions: StageActions
 
     @State private var pointer = PointerActivity()
 
     var body: some View {
-        let state = state()
-        StageView(state: self.state, look: look, isActive: isActive,
+        let isPicking = isPicking()
+        ZStack {
+            Color.black
+            if isPicking {
+                RecordPicker(browser: browser) { actions.send(.close) }.transition(.opacity)
+            } else {
+                stage.transition(.opacity)
+            }
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.35), value: isPicking)
+        // The pointer is needed to pick something.
+        .onChange(of: isPicking) { if isPicking { pointer.rest() } else { pointer.show() } }
+    }
+
+    private var stage: some View {
+        let state = state(), source = source()
+        return StageView(state: self.state, look: look, isActive: isActive, playRecord: { actions.setSource(.vinyl) },
                   beat: StageBeat(pulse: { [beats] in beats.follower.pulse(at: $0) }, light: { [beats] in beats.follower.light(at: $0) })) { palette in
-            AnyView(StageControls(state: state, look: look(), palette: palette, followsBeat: beats.isOn, isDeaf: beats.isDeaf, actions: actions)
-                .padding(.bottom, 32)
-                .opacity(pointer.isRecent ? 1 : 0)
-                .allowsHitTesting(pointer.isRecent)
-                .animation(.easeOut(duration: pointer.isRecent ? 0.25 : 0.6), value: pointer.isRecent))
+            AnyView(VStack(spacing: 14) {
+                if suggestsRestart(), pointer.isRecent || !state.clock.isPlaying {
+                    Text("刚翻面? 唱针落下时按 P").font(.system(size: 15, weight: .medium)).foregroundStyle(Color(palette.ink))
+                }
+                StageControls(state: state, look: look(), palette: palette, source: source, followsBeat: beats.isOn, isDeaf: beats.isDeaf, actions: actions)
+                    .opacity(pointer.isRecent ? 1 : 0)
+                    .allowsHitTesting(pointer.isRecent)
+            }
+            .padding(.bottom, 32)
+            .animation(.easeOut(duration: pointer.isRecent ? 0.25 : 0.6), value: pointer.isRecent))
         }
             .contentShape(.rect)
             .onContinuousHover(coordinateSpace: .global) { phase in
@@ -76,6 +103,12 @@ private struct SongOffset: Equatable {
         }
     }
 
+    /// Stays visible until the next movement.
+    func rest() {
+        hiding?.cancel()
+        NSCursor.setHiddenUntilMouseMoves(false)
+    }
+
     func menuOpened() {
         isMenuOpen = true
         hiding?.cancel()
@@ -91,6 +124,7 @@ struct StageControls: View {
     let state: StageState
     let look: StageLook
     let palette: CoverPalette
+    let source: StageSource
     let followsBeat: Bool
     let isDeaf: Bool
     let actions: StageActions
@@ -99,7 +133,7 @@ struct StageControls: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if look.motion == .dance, followsBeat, isDeaf {
+            if source == .music, look.motion == .dance, followsBeat, isDeaf {
                 HStack(spacing: 4) {
                     Text("听不到声音, 可能没有允许录制").font(.system(size: 13)).padding(.leading, 12)
                     Button("打开系统设置") { NSWorkspace.shared.open(Self.audioSettings) }
@@ -119,14 +153,23 @@ struct StageControls: View {
 
     private var bar: some View {
         HStack(spacing: 4) {
+            choice("来源", source, StageSource.allCases, \.title, actions.setSource)
+            if source == .vinyl { Button("换唱片", action: actions.changeRecord) }
+            divider
             button("backward.fill", "上一首", .player(.previous))
             button(state.clock.isPlaying ? "pause.fill" : "play.fill", state.clock.isPlaying ? "暂停" : "播放", .player(.playPause))
             button("forward.fill", "下一首", .player(.next))
             divider
             Group {
                 Button("慢 0.5") { actions.send(.nudge(-0.5)) }.accessibilityLabel("歌词慢 0.5 秒")
-                Button(offsetText, action: actions.resetOffset).monospacedDigit()
-                    .accessibilityLabel("偏移归零").accessibilityValue(offsetText)
+                if source == .music {
+                    Button(offsetText, action: actions.resetOffset).monospacedDigit()
+                        .accessibilityLabel("偏移归零").accessibilityValue(offsetText)
+                } else {
+                    // All corrections of this side. Taking them back would only make the lyrics wrong again.
+                    Text(offsetText).monospacedDigit().font(.system(size: 13, weight: .medium)).foregroundStyle(ink.opacity(0.65)).padding(.horizontal, 12)
+                        .accessibilityLabel("一共调了 \(offsetText)")
+                }
                 Button("快 0.5") { actions.send(.nudge(0.5)) }.accessibilityLabel("歌词快 0.5 秒")
             }
             .disabled(state.status != .lyrics)
@@ -136,7 +179,7 @@ struct StageControls: View {
                 choice("档位", look.strength, MotionStrength.allCases, \.title, actions.setStrength)
                 choice("字体", look.font, StageFont.allCases, \.title, actions.setFont)
                 // The other styles have a rhythm of their own.
-                if look.motion == .dance {
+                if source == .music, look.motion == .dance {
                     Button(action: actions.toggleBeat) {
                         HStack(spacing: 5) {
                             Text("跟着鼓点").opacity(0.65)
