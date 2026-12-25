@@ -201,8 +201,11 @@ import Observation
             }
             guard !Task.isCancelled, let self else { return }
             artwork = data
-            coverCount += 1
-            cover = StageCover(id: coverCount, data: data)
+            // Songs of one album share a cover, which should not fade into itself.
+            if cover == nil || cover?.data != data {
+                coverCount += 1
+                cover = StageCover(id: coverCount, data: data)
+            }
             update(now: lastNow)
             onScheduleChange?()
         }

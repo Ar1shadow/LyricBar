@@ -19,6 +19,7 @@ public struct BeatFollower: Equatable, Sendable {
     private static let shortestLight = 0.5
 
     private let delay: TimeInterval
+    private var songStart: Date?
     private var origin: Date?
     private var beats: [TimeInterval] = []
     private var period: TimeInterval?
@@ -27,6 +28,13 @@ public struct BeatFollower: Equatable, Sendable {
     /// `delay` is how much later the speaker plays what was heard, for example over AirPlay.
     public init(delay: TimeInterval) {
         self.delay = delay
+    }
+
+    /// Call whenever the player was read. After a jump within the song, earlier beats say nothing about the coming ones,
+    /// and moving next to the beat would look worse than not moving with it.
+    public mutating func song(startedAt start: Date) {
+        if let songStart, abs(start.timeIntervalSince(songStart)) > 0.2 { self = BeatFollower(delay: delay) }
+        songStart = start
     }
 
     public mutating func add(_ beat: Date) {

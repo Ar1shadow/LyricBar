@@ -12,8 +12,10 @@ struct AudioTapError: Error, CustomStringConvertible {
 /// The system reports no error when the user refuses: the sound is then silent.
 ///
 /// All state is used only on `queue`, which is what makes `@unchecked Sendable` sound.
+/// Sound arrives on `audioQueue`. Core Audio waits for that queue before it stops, so stopping from there could wait forever.
 final class MusicAudioTap: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "LyricBar.audio", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "LyricBar.audio control", qos: .userInitiated)
+    private let audioQueue = DispatchQueue(label: "LyricBar.audio", qos: .userInitiated)
     private let onAudio: @Sendable (_ mono: [Float], _ sampleRate: Double, _ startedAt: Date) -> Void
 
     private var tap = AudioObjectID(kAudioObjectUnknown)
@@ -68,23 +70,18 @@ final class MusicAudioTap: @unchecked Sendable {
             try Self.check("create tap", AudioHardwareCreateProcessTap(description, &tap))
 
             let format: AudioStreamBasicDescription = try Self.read(kAudioTapPropertyFormat, of: tap, initial: .init())
-            let output: AudioObjectID = try Self.read(kAudioHardwarePropertyDefaultOutputDevice,
-                                                      of: AudioObjectID(kAudioObjectSystemObject), initial: 0)
-            let outputUID = try Self.read(kAudioDevicePropertyDeviceUID, of: output, initial: "" as CFString) as String
+            // Holds the tap alone. With the output device in it, the microphone of a headset would be switched on too.
             let aggregate: [String: Any] = [
                 kAudioAggregateDeviceNameKey: "LyricBar",
                 kAudioAggregateDeviceUIDKey: "local.lyricbar.\(UUID().uuidString)",
-                kAudioAggregateDeviceMainSubDeviceKey: outputUID,
                 kAudioAggregateDeviceIsPrivateKey: true,
                 kAudioAggregateDeviceTapAutoStartKey: true,
-                kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
                 kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]],
             ]
             try Self.check("create device", AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &device))
             let sampleRate = format.mSampleRate
-            try Self.check("create callback", AudioDeviceCreateIOProcIDWithBlock(&procedure, device, queue) { [onAudio] _, input, time, _, _ in
-                // The tap comes after the inputs of the output device itself, such as the microphone of a headset.
-                guard let buffer = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)).last,
+            try Self.check("create callback", AudioDeviceCreateIOProcIDWithBlock(&procedure, device, audioQueue) { [onAudio] _, input, time, _, _ in
+                guard let buffer = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input)).first,
                       let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { return }
                 let channels = max(Int(buffer.mNumberChannels), 1)
                 let frames = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / channels

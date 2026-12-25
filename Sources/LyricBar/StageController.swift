@@ -140,9 +140,10 @@ enum StageSource: CaseIterable {
     /// Call after every change of `model`.
     func update() {
         let state = state
+        let start = state.clock.takenAt.addingTimeInterval(state.offset + model.globalOffset - state.clock.position)
         // Only dance lyrics move with the beat, so nothing listens for the other styles.
         beats.update(isNeeded: source == .music && model.isStageVisible && state.clock.isPlaying && looks.look(for: state.track).motion == .dance,
-                     song: state.track?.key, delay: max(0, -model.globalOffset))
+                     song: state.track?.key, startedAt: start, delay: max(0, -model.globalOffset))
         window?.keepDisplayOn(!isPicking && StageAwake.keepsDisplayOn(isVisible: model.isStageVisible, state: state, now: Date()))
     }
 

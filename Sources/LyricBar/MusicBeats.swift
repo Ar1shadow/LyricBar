@@ -29,13 +29,19 @@ struct StageBeat {
     /// Tells apart what an earlier tap still sends after it was stopped.
     @ObservationIgnored private var session = 0
 
-    /// Call whenever anything here may have changed. `delay` is how much later the speaker plays than Music does.
-    func update(isNeeded: Bool, song: String?, delay: TimeInterval) {
+    /// Call whenever anything here may have changed. `startedAt` is when the first second of the song was, or would have been, played.
+    /// `delay` is how much later the speaker plays than Music does.
+    func update(isNeeded: Bool, song: String?, startedAt: Date, delay: TimeInterval) {
         if song != self.song || delay != self.delay {
             (self.song, self.delay) = (song, delay)
             follower = BeatFollower(delay: delay)
         }
-        if isOn, isNeeded { start() } else { stop() }
+        if isOn, isNeeded {
+            start()
+            follower.song(startedAt: startedAt)
+        } else {
+            stop()
+        }
     }
 
     private func start() {
@@ -68,7 +74,7 @@ struct StageBeat {
     }
 }
 
-/// Used only on the queue of the tap, which is what makes `@unchecked Sendable` sound.
+/// Used only on the audio queue of the tap, which is what makes `@unchecked Sendable` sound.
 private final class Ear: @unchecked Sendable {
     /// Songs have quiet moments, but no complete silence as long as this.
     private static let longestSilence: TimeInterval = 5

@@ -169,6 +169,8 @@ struct StageLine {
     }
 
     private func typeset(_ text: String, look: StageLook, width: CGFloat, fontSize: CGFloat, displayScale: CGFloat) -> StageLine {
+        // Such as a window that has no size yet.
+        guard width > 0, fontSize > 0 else { return StageLine(words: [], fontSize: fontSize, size: .zero) }
         var words = WordSplitter.split(look.font.displayed(text))
         let sizes = look.font.sizes(near: fontSize, displayScale: displayScale)
         let largest = sizes[0]

@@ -19,7 +19,7 @@ private actor GatedCovers {
 @MainActor @Suite struct VinylModelTests {
     private let start = Date(timeIntervalSince1970: 1_000_000)
     private let directory = temporaryDirectory()
-    private let defaults = UserDefaults(suiteName: "LyricBarTests-\(UUID().uuidString)")!
+    private let defaults = MemoryDefaults()
     private let lyrics = GatedLyrics()
     private let covers = GatedCovers()
     private let model: VinylModel

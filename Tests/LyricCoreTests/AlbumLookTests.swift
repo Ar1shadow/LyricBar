@@ -3,12 +3,11 @@ import Testing
 @testable import LyricCore
 
 @MainActor @Suite struct AlbumLookTests {
-    let name = "LyricBarTests-\(UUID().uuidString)"
     let defaults: UserDefaults
     let store: AlbumLookStore
 
     init() {
-        defaults = UserDefaults(suiteName: name)!
+        defaults = MemoryDefaults()
         store = AlbumLookStore(defaults: defaults)
     }
 
@@ -45,7 +44,6 @@ import Testing
     }
 
     @Test func choicesSurviveARestart() {
-        defer { defaults.removePersistentDomain(forName: name) }
         let song = Self.song("一", on: "专辑")
         store.setMotion(.rock, for: song)
         store.setStrength(.light, for: song)
@@ -60,7 +58,6 @@ import Testing
     }
 
     @Test func songsWithoutAlbumAreNotSaved() {
-        defer { defaults.removePersistentDomain(forName: name) }
         let song = Self.song("单曲", on: "")
         store.setMotion(.rock, for: song)
         #expect(store.look(for: song).motion == .rock)

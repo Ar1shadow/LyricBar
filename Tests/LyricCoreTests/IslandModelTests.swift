@@ -69,7 +69,7 @@ actor GatedLyrics: LyricsProviding {
     ]
 
     init() {
-        let defaults = UserDefaults(suiteName: "LyricBarTests-\(UUID().uuidString)")!
+        let defaults = MemoryDefaults()
         model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults))
     }
 
@@ -316,9 +316,7 @@ actor GatedLyrics: LyricsProviding {
     }
 
     @Test func globalOffsetAddsToEverySongAndIsRemembered() async throws {
-        let name = "LyricBarTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = MemoryDefaults()
         let model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults))
         await lyrics.release("歌一", .found(Self.lines))
         player.set(Self.song, position: 8, at: at(0))
@@ -445,8 +443,19 @@ actor GatedLyrics: LyricsProviding {
         #expect(model.stage.cover?.data == Data([2]))
     }
 
+    @Test func theSameCoverStaysForTheNextSongOfAnAlbum() async throws {
+        await play(position: 11)
+        await eventually { model.stage.cover != nil }
+        let first = try #require(model.stage.cover)
+        player.set(Self.other, at: at(3))
+        await model.refresh(now: at(3))
+        await eventually { model.artwork != nil }
+        // A new cover would fade in although it looks the same.
+        #expect(model.stage.cover == first)
+    }
+
     @Test func coverIsGivenUpAfterAllRetries() async throws {
-        let defaults = UserDefaults(suiteName: "LyricBarTests-\(UUID().uuidString)")!
+        let defaults = MemoryDefaults()
         let model = IslandModel(player: player, lyrics: lyrics, offsets: OffsetStore(defaults: defaults), artworkRetries: [.zero, .zero])
         player.set(Self.song, at: at(0))
         await model.refresh(now: at(0))

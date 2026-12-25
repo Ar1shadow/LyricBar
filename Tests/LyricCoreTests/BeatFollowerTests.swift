@@ -22,6 +22,17 @@ import Testing
         #expect(try #require(ready.pulse(at: at(4.53))) < 0.1)
     }
 
+    @Test func startsAgainWhenTheSongJumps() {
+        var follower = BeatFollower(delay: 0.2)
+        follower.song(startedAt: at(0))
+        for beat in even(0.6, 40) { follower.add(at(beat)) }
+        // Small corrections of the clock are no jump.
+        follower.song(startedAt: at(0.05))
+        #expect(follower.pulse(at: at(23.5)) != nil)
+        follower.song(startedAt: at(-0.25))
+        #expect(follower.pulse(at: at(23.5)) == nil)
+    }
+
     @Test(arguments: [0.366, 0.5, 0.6, 0.857]) func expectsTheNextBeat(gap: TimeInterval) throws {
         let beats = even(gap, 20)
         let next = beats.last! + gap

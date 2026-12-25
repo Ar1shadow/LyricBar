@@ -40,9 +40,7 @@ import Testing
     }
 
     @MainActor @Test func offsetsPersistPerKey() throws {
-        let name = "LyricBarTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = MemoryDefaults()
         OffsetStore(defaults: defaults)["a"] = 0.5
         #expect(OffsetStore(defaults: defaults)["a"] == 0.5)
         #expect(OffsetStore(defaults: defaults)["b"] == 0)
