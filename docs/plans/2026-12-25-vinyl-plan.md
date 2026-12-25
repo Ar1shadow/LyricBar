@@ -1,0 +1,309 @@
+# 黑胶歌词实现计划 (全屏歌词阶段二)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+## 执行情况
+
+| 任务 | 状态 | 备注 |
+|---|---|---|
+| 1 唱片计时和转速校正 | 未开始 |  |
+| 2 查专辑 | 未开始 |  |
+| 3 本机唱片库 | 未开始 |  |
+| 4 黑胶的状态 | 未开始 |  |
+| 5 选唱片的界面, 按键, 接到全屏 | 未开始 |  |
+| 6 整体检查和说明 | 未开始 |  |
+
+**Goal:** 用户选好专辑, 落针时按一次空格, 全屏歌词就跟着唱片走完一面.
+
+**Architecture:** `RecordDeck` 是不碰界面和时钟的计时器, 时间都由调用者传入, 所以自动测试能用模拟时间放完一整面. `VinylModel` 把计时, 专辑和歌词合成现有的 `StageState`, 全屏画面不用知道声音来自哪里. 专辑来自 iTunes 搜索接口, 存进本机唱片库后可以断网使用.
+
+**Tech Stack:** Swift 6, SwiftUI, AppKit, Swift Testing, Swift Package Manager. 无第三方代码库.
+
+**Spec:** [2026-12-24-fullscreen-lyrics-design.md](2026-12-24-fullscreen-lyrics-design.md), 标 "(阶段二)" 的部分和第 2 节的表.
+
+## Global Constraints
+
+- 最低 macOS 26. 不用第三方代码库. 界面用中文, 标点一律半角.
+- 用户在一面开始时按一次空格, 之后不要求按任何键. 歌词不准时按左右方向键.
+- 不用麦克风, 黑胶不听鼓点, 不显示 "跟着鼓点".
+- 只发送搜索文字, 地区和专辑编号. 请求头只有 `User-Agent: LyricBar/1.0`.
+- 不打开也不控制 "音乐". 歌词岛和 Apple Music 的全屏歌词行为不变. 现有测试一直通过.
+- 转速偏差限制在 1% 以内.
+- "所有歌的快慢" 对黑胶不起作用. 每首歌保存的快慢仍然有效, 黑胶的微调不改它.
+- 测试, 示例和截图只用自编专辑和歌词.
+
+## Review Focus
+
+1. 搜索框里输入空格, `n`, `p`, 或用拼音输入法按 `Esc` 取消选字时, 应只影响文字, 不触发播放按键, 也不退出全屏. (任务 5)
+2. 按早了, 歌词要往回调到曲目开头之前: 应等到时间走回来再开始, 不能跳到上一面的歌. (任务 1)
+3. 切到别的桌面或关掉全屏几分钟再回来: 唱片还在转, 歌词应直接在正确的位置. 中途到了翻面处要停在翻面处. (任务 1, 4)
+4. 快速换两张专辑时, 前一张迟到的歌词和封面不能出现在后一张上. (任务 4)
+5. 接口返回缺时长的曲目, 音乐视频, 多张碟, 空结果, 或存下的文件损坏: 不崩溃, 说清楚原因. (任务 2, 3)
+
+## 文件
+
+```
+Sources/LyricCore/
+  RecordDeck.swift      计时, 换歌, 翻面, 微调, 学转速
+  Album.swift           专辑, 曲目, 搜索结果
+  AlbumCatalog.swift    iTunes 搜索接口
+  RecordShelf.swift     本机唱片库
+  VinylModel.swift      合成 StageState, 后台找歌词
+  StageState.swift      (改) 等落针, 等翻面, 时钟的快慢比例
+  StageAwake.swift      (改) 等落针和翻面时也算暂停
+  LyricsMatcher.swift   (改) 去掉 "(2019 Mix)"
+Sources/LyricBar/
+  StageController.swift (从 AppDelegate 移出) 全屏窗口, 两种来源的切换
+  RecordPicker.swift    搜索, 最近放过, 曲目表
+  StageControls.swift, StageView.swift, StageWindow.swift, AppDelegate.swift, DemoPlayer.swift, Snapshots.swift (改)
+```
+
+---
+
+### Task 1: 唱片计时和转速校正
+
+**Files:** Create `Sources/LyricCore/RecordDeck.swift`; Test `Tests/LyricCoreTests/RecordDeckTests.swift`
+
+**Interfaces:** Produces:
+
+```swift
+public struct RecordDeck: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable { case waiting, playing, paused, flipping, finished }
+    public private(set) var phase: Phase
+    public private(set) var flips: Set<Int>             // 从这些曲目开始是新的一面
+    public private(set) var speed: Double               // 1.005: 唱机快 0.5%
+    public private(set) var nudged: TimeInterval        // 落针后一共调了多少, 给界面显示
+    public private(set) var stoppedAt: Date?            // 什么时候开始等待或暂停
+    public init(durations: [TimeInterval], flips: Set<Int>, start: Int, speed: Double, now: Date)
+    public mutating func advance(to now: Date)          // 过曲目交界, 停在翻面处或结尾
+    public func place(at now: Date) -> (track: Int, position: TimeInterval)   // position 可以是负数
+    public func nextBoundary(after now: Date) -> Date?
+    public mutating func playPause(at now: Date)
+    public mutating func nudge(by delta: TimeInterval, at now: Date)   // 正数: 歌词早一些
+    public mutating func next(at now: Date)
+    public mutating func previous(at now: Date)
+    public mutating func pause(at now: Date)            // 电脑睡眠
+    public mutating func toggleFlip(at track: Int)
+    public var suggestsFlip: Int?                       // 暂停在一首的交界附近时, 可能要翻面的下一首
+}
+```
+
+规则, 时间都是歌曲里的秒数, 除非写明 "实际时间":
+
+- 等待或翻面时, 空格从当前曲目的 0 秒开始. 播放中空格暂停, 再按从原处继续. `finished` 后空格不起作用.
+- 位置 = 上次记下的位置 + 实际时间 * `speed`.
+- 到了 `flips` 里的曲目, 停成 `flipping`, 当前曲目是翻面后的第一首. 走完最后一首变成 `finished`.
+- N: 播放中从下一首的 0 秒接着走. 其他时候只换当前曲目, 保持等待或暂停. 最后一首时不起作用.
+- P: 位置超过 3 秒时回到这首的 0 秒, 否则到上一首的 0 秒. 第一首时回到 0 秒.
+- 微调只移动这一次的位置. 往回调不会早于这一面第一首的 -15 秒. 这一面的第一首, 是落针, N 或 P 到达的那一首; 自动换歌不改变它. 等待, 翻面和放完时微调不起作用. 暂停时可以调, 但不用来学转速.
+- **学转速:** 落针, 继续播放, N, P 之后重新开始测量, 前 120 秒实际时间内的微调只算起点没按准, 测量从最后一次这样的微调重新开始. 之后, 间隔不到 10 秒的连续按键算同一次微调. 最近两次微调的总和不为 0 且方向相同时, `speed` = 测量开始时的 `speed` + 测量期间全部微调的总和 / 测量经过的实际时间, 限制在 0.99...1.01. 同一次微调里继续按键时重新算一遍. 学到之后的下一次微调, 从学到的那一刻重新开始测量.
+- **自动加翻面标记:** 在交界前后 15 秒内暂停, 暂停中用 N 或 P 到达交界后那一首的 0 秒, 再按空格继续, 就把那一首加进 `flips`. 其他情况不加.
+
+- [ ] **Step 1: 写测试.** 用 `Date(timeIntervalSince1970:)` 和自编时长, 每条都断言具体数值.
+
+```swift
+@Test func startsWithOneKeyAndRunsThroughTheSide()   // 三首 100, 200, 150 秒: 350 秒时在第 3 首 50 秒
+@Test func stopsAtTheFlipAndStartsTheNextSide()      // flips [2]: 300 秒停下, flipping, 当前第 3 首 0 秒. 空格后从 0 走
+@Test func catchesUpAfterALongAbsence()              // 一次 advance 跨过两首; 跨过翻面处时停在翻面处, 不多走
+@Test func finishesAfterTheLastSong()
+@Test func pausesAndResumesInPlace()                 // 含 pause(at:) 之后空格继续
+@Test func movesBetweenSongs()                       // N, P 在播放, 等待, 暂停, 第一首, 最后一首
+@Test func nudgesAcrossABoundary()                   // 新的一首 0.2 秒时 -0.5: 回到上一首末尾
+@Test func nudgesBeforeTheFirstSong()                // 第 1 秒 -3: 位置 -2, 2 秒后是 0. 第二面开头也一样, 不回到第一面
+@Test func earlyNudgesDoNotChangeTheSpeed()          // 60 秒和 100 秒各 -0.5: speed 1
+@Test func oneNudgeDoesNotChangeTheSpeed()
+@Test func oppositeNudgesDoNotChangeTheSpeed()       // +0.5, 300 秒后 -0.5
+@Test func quickPressesAreOneNudge()                 // 2 秒内三次 +0.5: speed 1
+@Test(arguments: [0.99, 0.995, 1.005, 1.01]) func learnsTheSpeedOfATurntable(real: Double)
+    // 模拟用户: 每秒看一次, 差 1 秒以上就连按两次方向键. 一面 5 首, 每首 240 秒.
+    // 两次微调后, 后面每一刻误差 < 0.5 秒. 用学到的 speed 放第二面, 一次都不用调.
+@Test func speedStaysWithinOnePercent()
+@Test func remembersAFlipThatWasMadeByHand()         // 交界前 10 秒暂停, N, 空格. 交界后 8 秒暂停, P, 空格
+@Test func doesNotInventFlips()                      // 中途暂停再继续; 播放中按 N; 暂停在第 60 秒按 N
+```
+
+- [ ] **Step 2:** `swift test --filter RecordDeck`. Expected: 编译失败, 找不到 `RecordDeck`.
+- [ ] **Step 3:** 实现, 再跑. Expected: 全部通过. 然后跑全部测试.
+- [ ] **Step 4:** `git commit -m "feat: keep time for a record without hearing it"`
+
+### Task 2: 查专辑
+
+**Files:** Create `Sources/LyricCore/Album.swift`, `Sources/LyricCore/AlbumCatalog.swift`; Modify `Sources/LyricCore/LyricsMatcher.swift`; Test `Tests/LyricCoreTests/AlbumCatalogTests.swift`, `LyricsMatcherTests.swift`
+
+**Interfaces:** Consumes `HTTPFetching`. Produces:
+
+```swift
+public struct AlbumTrack: Equatable, Codable, Sendable { title, artist: String; duration: TimeInterval }
+public struct AlbumSummary: Equatable, Identifiable, Sendable { id: Int; title, artist: String; year: Int?; trackCount: Int; genre: String; coverURL: URL?; country: String }
+public struct Album: Equatable, Codable, Identifiable, Sendable { id: Int; title, artist, genre: String; year: Int?; coverURL: URL?; tracks: [AlbumTrack]
+    public func track(_ index: Int) -> Track }          // albumArtist 是专辑歌手, genre 是专辑曲风
+public enum CatalogError: Error, Equatable { case offline, busy, incomplete }
+public struct AlbumCatalog: Sendable {
+    public init(http: any HTTPFetching, region: String)  // 两个字母的地区
+    public func search(_ text: String) async throws(CatalogError) -> [AlbumSummary]
+    public func album(_ summary: AlbumSummary) async throws(CatalogError) -> Album
+    public func cover(_ url: URL, side: Int) async -> Data?
+}
+```
+
+- 搜索: `https://itunes.apple.com/search`, 参数 `term`, `country`, `media=music`, `entity=album`, `limit=50`, `lang=en_us`. 依次查 `region`, `TW`, `US`, 去掉重复的地区, 第一个有结果的为准. 某个地区返回 400 或 404 时当作没有结果. `lang=en_us` 只影响曲风名称, 实测歌名仍是原文.
+- 曲目: `https://itunes.apple.com/lookup`, 参数 `id`, `entity=song`, `country`, `limit=200`, `lang=en_us`. 只要 `kind == "song"`, 按碟号再按曲号排序. 没有歌曲, 或任何一首缺时长时抛 `incomplete`, 因为少一首后面就全错位.
+- 403 和 429 是 `busy`. 网络错误和其他状态是 `offline`. 任务被取消时也抛 `offline`, 由调用者忽略.
+- 封面地址把末尾 `100x100bb` 换成 `<side>x<side>bb`. 只用 https 地址.
+- `LyricsMatcher.strippedTitle` 也去掉 `(2019 Mix)` 和 ` - 2019 Mix`. 必须有四位年份, `(Club Mix)` 和 `(Remix)` 保留. 时长仍要相差 2 秒以内.
+
+- [ ] **Step 1: 写测试**, 回答用自编 JSON:
+
+```swift
+@Test func searchesOneRegionAfterAnother()      // 第一地区空, TW 有: 两次请求, country 正确, summary.country == "TW"
+@Test func asksAnotherRegionOnlyOnce()          // region "TW", 全空: 只问 TW 和 US, 结果 []
+@Test func sendsNothingButTheSearch()           // 参数恰好是上面那些, 请求头只有 User-Agent: LyricBar/1.0
+@Test func readsSongsInOrder()                  // 打乱的两张碟, 夹一个 music-video
+@Test func refusesAnAlbumWithGaps()             // 缺 trackTimeMillis: incomplete. 没有歌曲: incomplete
+@Test func tellsErrorsApart()                   // 断网 offline, 429 和 403 busy, 500 offline
+@Test func asksForALargerCover()                // .../600x600bb.jpg
+@Test func dropsYearlyMixes()                   // LyricsMatcher: "Song (2019 Mix)", "Song - 2019 Mix" -> "Song"; "Song (Club Mix)" 不变
+```
+
+- [ ] **Step 2:** `swift test --filter "AlbumCatalog|LyricsMatcher"`. Expected: 失败.
+- [ ] **Step 3:** 实现, 再跑全部测试. Expected: 全部通过.
+- [ ] **Step 4:** `git commit -m "feat: look up albums and their songs"`
+
+### Task 3: 本机唱片库
+
+**Files:** Create `Sources/LyricCore/RecordShelf.swift`; Test `Tests/LyricCoreTests/RecordShelfTests.swift`
+
+**Interfaces:** Consumes `Album`, `LyricsStore`. Produces:
+
+```swift
+public struct ShelfRecord: Equatable, Codable, Identifiable, Sendable { album: Album; flips: Set<Int>; playedAt: Date; id: Int { album.id } }
+public actor RecordShelf {
+    public init(directory: URL)                      // Application Support/LyricBar/records
+    public func records() -> [ShelfRecord]           // 最近放的在前, 跳过读不了的
+    public func save(_ record: ShelfRecord) throws   // <directory>/<id>/record.json
+    public func cover(_ id: Int) -> Data?
+    public func saveCover(_ data: Data, for id: Int) // 只存已有记录的专辑
+    public func remove(_ id: Int) throws             // 连歌词和封面一起
+    public nonisolated func lyricsStore(for id: Int) -> LyricsStore   // <directory>/<id>/lyrics
+}
+```
+
+- [ ] **Step 1: 写测试**
+
+```swift
+@Test func keepsRecordsNewestFirst()       // 重新打开后仍在, 顺序正确, flips 保留
+@Test func skipsADamagedRecord()           // 坏 JSON 和空文件夹: 其他唱片照常列出
+@Test func removesEverythingOfARecord()    // 封面和歌词都没了, 别的唱片还在
+@Test func aLateCoverDoesNotBringARecordBack()   // remove 之后 saveCover: 文件夹不存在
+@Test func emptyShelf()                    // 目录不存在: []
+```
+
+- [ ] **Step 2:** `swift test --filter RecordShelf`. Expected: 失败.
+- [ ] **Step 3:** 实现, 再跑全部测试. Expected: 全部通过.
+- [ ] **Step 4:** `git commit -m "feat: keep records that were played"`
+
+### Task 4: 黑胶的状态
+
+**Files:** Create `Sources/LyricCore/VinylModel.swift`; Modify `StageState.swift`, `StageAwake.swift`; Test `Tests/LyricCoreTests/VinylModelTests.swift`, `StageStateTests.swift`, `StageAwakeTests.swift`
+
+**Interfaces:** Consumes 任务 1 到 3 的类型, `OffsetStore`, `LyricTimeline.stageLines(at:)`. Produces:
+
+```swift
+// StageState.swift
+StageClock.init(position:takenAt:isPlaying:confirmedAt:rate: Double = 1)   // time(at:) 按 rate 走
+enum StageStatus { ..., needle, flip }              // "唱针落下时按空格", "翻面后按空格"
+
+@MainActor @Observable public final class VinylModel {
+    public init(shelf: RecordShelf, defaults: UserDefaults, offsets: OffsetStore,
+                lyrics: @escaping @Sendable (LyricsStore) -> any LyricsProviding,
+                cover: @escaping @Sendable (Album) async -> Data?)
+    public private(set) var record: ShelfRecord?
+    public private(set) var stage: StageState
+    public private(set) var lyricTracks: Set<Int>    // 已找到歌词的曲目, 给曲目表用
+    public private(set) var flipHint: Int?           // 暂停在交界附近
+    public var onScheduleChange: (@MainActor () -> Void)?
+    public func select(_ album: Album, now: Date)    // 打开曲目表就开始找歌词和封面, 还不计时
+    public func toggleFlip(at track: Int)
+    public func start(at track: Int, now: Date)      // 进入等落针, 存进唱片库
+    public func send(_ command: PlayerCommand, now: Date)
+    public func nudge(by delta: TimeInterval, now: Date)
+    public func sleep(now: Date)
+    public func advance(now: Date)
+    public func nextUpdate(after now: Date) -> Date?   // 没在计时就是 nil
+    public var isLoaded: Bool                          // 在计时, 或在等落针, 翻面, 继续
+}
+```
+
+- `stage.clock.position` = 曲目位置 + 这首歌保存的快慢. `stage.offset` = `deck.nudged`. `rate` = `deck.speed`. 放完后 `stage` 是 `.idle`, `isLoaded` 是 false, `record` 保留.
+- 一次最多同时找 2 首的歌词, 当前曲目优先. `failed` 的当前曲目 30 秒后再找一次, 其他的在变成当前曲目时再找.
+- `nextUpdate`: 下一句, 下一个交界, 30 秒重试和 5 秒里最早的一个.
+- 学到的 `speed` 和加上的 `flips` 一变就保存. 转速存在 `UserDefaults` 的 `recordSpeed`, 读到 0.99...1.01 以外的值时用 1.
+- `keepsDisplayOn`: 等落针和等翻面时 `pausedAt` 是开始等待的时间, 超过 10 分钟就允许变暗.
+
+- [ ] **Step 1: 写测试**, 用假的歌词来源和临时目录:
+
+```swift
+@Test func waitsForTheNeedle()                  // start 后 status .needle, track 是选的那首; 空格后 .lyrics
+@Test func showsTheNextSongRightAtTheBoundary() // advance 到交界: track, lines 都换了
+@Test func titleOnlyWithoutLyrics()
+@Test func appliesTheOffsetOfTheSong()          // offsets[key] = 1: 时钟早 1 秒. nudge 不改 offsets
+@Test func anEarlierAlbumArrivesTooLate()       // select A, select B, A 的歌词和封面迟到: B 不变
+@Test func looksUpTwoSongsAtATime()
+@Test func triesTheCurrentSongAgain()           // failed, 30 秒后 found
+@Test func remembersSpeedAndFlips()             // 新建一个 model, 从同一目录和 defaults 读: 都在
+@Test func ignoresAStrangeSpeed()               // defaults 里是 0 或 3: 用 1
+@Test func stopsWhenTheMacSleeps()              // sleep(now) 后过 1 小时, 位置不变, paused
+@Test func goesBackToTheShelfAtTheEnd()         // 放完: idle, isLoaded false, nextUpdate nil
+@Test func clockFollowsTheSpeed()               // StageClock rate 1.01, 5 秒 -> 5.05
+@Test func aForgottenRecordLetsTheDisplaySleep()   // .needle 和 .flip 9 分钟 true, 11 分钟 false
+```
+
+- [ ] **Step 2:** `swift test --filter "Vinyl|StageState|StageAwake"`. Expected: 失败.
+- [ ] **Step 3:** 实现, 再跑全部测试. Expected: 全部通过.
+- [ ] **Step 4:** `git commit -m "feat: turn a record into stage lyrics"`
+
+### Task 5: 选唱片的界面, 按键, 接到全屏
+
+**Files:** Create `Sources/LyricBar/StageController.swift`, `RecordPicker.swift`; Modify `AppDelegate.swift`, `StageControls.swift`, `StageView.swift`, `StageWindow.swift`, `StageKeys.swift`, `DemoPlayer.swift`, `Snapshots.swift`; Test `StageKeysTests.swift`
+
+**Interfaces:** Consumes `VinylModel`, `AlbumCatalog`, `RecordShelf`. Produces:
+
+```swift
+enum StageSource { case music, vinyl }
+@MainActor final class StageController {   // 拥有 StageWindow, looks, beats, vinyl 和它的定时器
+    init(model: IslandModel, vinyl: VinylModel, catalog: AlbumCatalog, shelf: RecordShelf)
+    func toggle(); func openVinyl(); func update(now: Date); var isOpen: Bool }
+// StageKeys: 正在输入文字时
+public static func command(keyCode:characters:isRepeat:hasModifiers:isTyping: Bool, isComposing: Bool) -> StageCommand?
+```
+
+行为:
+
+- 菜单在 "全屏歌词" 下面加 "放黑胶...", 打开全屏并显示选唱片. 已经在放唱片时直接回到歌词. 控制条最左边加一个按钮, 在 "黑胶" 和 "音乐" 之间切换. "在 '音乐' 里放一首歌" 的画面上也有 "放黑胶" 按钮. "全屏歌词" 打开时用上一次的来源: 有唱片在放就是黑胶, 否则是 "音乐".
+- 切到 "音乐" 或关掉全屏时, 唱片继续计时.
+- 选唱片: 上面搜索框, 自动得到焦点, 回车搜索. 没搜索时显示最近放过的, 每张右键可以 "从列表里删除". 搜索结果显示封面, 专辑名, 歌手, 年份, 曲目数.
+- 曲目表: 左边封面, 右边曲目, 有歌词的标出来. 点一首就从这首开始, 进入 "唱针落下时按空格". 第二首起, 每首前面有 "翻面" 开关, 旁边有一句说明.
+- 状态文字: 正在搜索; 没有找到这张专辑; 连不上网络; 查得太快了, 请等一分钟; 这张专辑的曲目不完整, 换一个版本.
+- 等落针和翻面时, 右边显示说明和将要放的曲名. 暂停在交界附近时, 控制条上方提示 "翻面了? 按 N 选下一首, 再按空格" 或 "按 P 回到开头, 再按空格".
+- 控制条在黑胶时: 有 "换唱片" 按钮, 不显示 "跟着鼓点", 中间的数字显示这次一共调了多少, 点它不归零.
+- 正在输入时所有按键都给文字框. `Esc`: 正在选字时给输入法; 否则在曲目表回到搜索, 在搜索时有唱片就回到歌词, 没有就退出全屏.
+- 鼠标在选唱片界面不自动隐藏. 选唱片时屏幕按系统设置变暗.
+- `AppDelegate` 只留菜单, 歌词岛和 "音乐" 的定时器. 睡眠前调用 `vinyl.sleep`.
+- `--demo` 用自编专辑 (三首, 每首 20 到 40 秒) 和写死的回答, 不联网, 唱片库放临时目录.
+
+- [ ] **Step 1: 写测试:** `isTyping` 时空格, `n`, 方向键是 nil; `Esc` 在 `isComposing` 时是 nil, 否则 `.close`. 运行, 确认失败.
+- [ ] **Step 2:** 实现. `swift test`. Expected: 全部通过, 没有编译警告.
+- [ ] **Step 3:** `Snapshots` 导出: 空的唱片库, 有四张唱片, 搜索结果, 每种错误, 曲目表, 等落针, 等翻面, 三种窗口大小 (1512x982, 1920x1080, 3840x2160 的一半). 逐张看: 没有截断, 没有重叠.
+- [ ] **Step 4:** `--demo` 自动走一遍: 打开黑胶, 搜索, 输入带空格的文字, 选专辑, 标翻面, 开始, 空格, 自动换歌, 翻面, 放完, 回到选唱片. 记录每一步的状态.
+- [ ] **Step 5:** `git commit -m "feat: play a record in full screen"`
+
+### Task 6: 整体检查和说明
+
+**Files:** Modify `README.md`, `docs/ROADMAP.md`, `docs/notes.md`, 设计第 2 节, 本计划的执行情况表
+
+- [ ] **Step 1: 真实数据.** 用临时测试连真实接口, 查 6 张用户可能有的专辑 (Beatles, Queen, Velvet Underground 各一张, 加三张不同语言的), 记录: 能否找到, 曲目数, 有歌词的比例, 时长和 LRCLIB 的差. 临时测试不提交, 不打印歌词.
+- [ ] **Step 2:** `--demo` 全屏放一张唱片时测 CPU, 目标和阶段一相同. 关掉全屏后唱片继续计时, CPU 不比不放唱片时多 1%.
+- [ ] **Step 3:** README 加 "放黑胶" 一节: 怎么开始, 按键, 翻面, 数据来源 (iTunes 搜索接口, 只发送搜索文字和地区), 存在哪里, 怎么删. 卸载一节加上唱片库.
+- [ ] **Step 4:** 更新文档, `swift test`, 提交 `docs: describe playing records`.
+
+合并到 `main` 和推送到 GitHub 要先得到用户同意.
