@@ -32,4 +32,9 @@ import Testing
         #expect(!keepsOn(state(.idle)))
         #expect(!keepsOn(state(.permissionNeeded)))
     }
+
+    @Test(arguments: [StageStatus.needle, .flip]) func aForgottenRecordLetsTheDisplaySleep(status: StageStatus) {
+        #expect(keepsOn(state(status, pausedAt: Self.start), after: 540))
+        #expect(!keepsOn(state(status, pausedAt: Self.start), after: 660))
+    }
 }

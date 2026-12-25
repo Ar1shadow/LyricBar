@@ -9,17 +9,20 @@ public struct StageClock: Equatable, Sendable {
     public let takenAt: Date
     public let isPlaying: Bool
     public let confirmedAt: Date
+    /// Seconds of the song that pass in one second. Turntables are not exact.
+    public let rate: Double
 
-    public init(position: TimeInterval, takenAt: Date, isPlaying: Bool, confirmedAt: Date) {
+    public init(position: TimeInterval, takenAt: Date, isPlaying: Bool, confirmedAt: Date, rate: Double = 1) {
         self.position = position
         self.takenAt = takenAt
         self.isPlaying = isPlaying
         self.confirmedAt = confirmedAt
+        self.rate = rate
     }
 
     public func time(at now: Date) -> TimeInterval {
         guard isPlaying else { return position }
-        return position + min(now, confirmedAt.addingTimeInterval(Self.trust)).timeIntervalSince(takenAt)
+        return position + min(now, confirmedAt.addingTimeInterval(Self.trust)).timeIntervalSince(takenAt) * rate
     }
 }
 
@@ -29,6 +32,10 @@ public enum StageStatus: Equatable, Sendable {
     /// A song without timed lyrics, or whose lyrics are still being looked up.
     case titleOnly
     case lyrics
+    /// A record waits for the needle to drop.
+    case needle
+    /// A record has to be turned over.
+    case flip
 }
 
 public struct StageCover: Equatable, Sendable {

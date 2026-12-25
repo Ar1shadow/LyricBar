@@ -143,6 +143,10 @@ private struct LyricColumn: View {
                 TitleCard(track: state.track, look: look, fontSize: fontSize)
                     // Lyrics that are on this Mac arrive sooner than this, and the title should not flash.
                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.5).delay(0.3)), removal: .identity))
+            case .needle:
+                NeedleCard(prompt: "唱针落下时按空格", track: state.track, hint: nil, look: look, fontSize: fontSize)
+            case .flip:
+                NeedleCard(prompt: "翻面, 唱针落下时按空格", track: state.track, hint: "这里不用翻面? 按 N 继续", look: look, fontSize: fontSize)
             case .idle:
                 Text("在 \"音乐\" 里放一首歌").font(.system(size: fontSize * 0.5, weight: .semibold))
             case .permissionNeeded:
@@ -156,6 +160,23 @@ private struct LyricColumn: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .foregroundStyle(Color(palette.ink))
         .animation(.default, value: state.status)
+    }
+}
+
+/// What to do with the record, and the song that comes next.
+private struct NeedleCard: View {
+    let prompt: String
+    let track: Track?
+    let hint: String?
+    let look: StageLook
+    let fontSize: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: fontSize * 0.6) {
+            Text(prompt).font(.system(size: fontSize * 0.5, weight: .semibold))
+            TitleCard(track: track, look: look, fontSize: fontSize)
+            if let hint { Text(hint).font(.system(size: fontSize * 0.3)).opacity(0.75) }
+        }
     }
 }
 

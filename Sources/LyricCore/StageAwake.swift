@@ -5,7 +5,7 @@ public enum StageAwake {
     static let longestPause: TimeInterval = 600
 
     public static func keepsDisplayOn(isVisible: Bool, state: StageState, now: Date) -> Bool {
-        guard isVisible, state.status == .lyrics || state.status == .titleOnly else { return false }
+        guard isVisible, state.status != .idle, state.status != .permissionNeeded else { return false }
         return state.pausedAt.map { now.timeIntervalSince($0) < longestPause } ?? true
     }
 }

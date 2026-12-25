@@ -18,6 +18,11 @@ import Testing
         #expect(clock.time(at: at(20)) == 44)
     }
 
+    @Test func clockFollowsTheSpeed() {
+        let clock = StageClock(position: 30, takenAt: at(0), isPlaying: true, confirmedAt: at(0), rate: 1.01)
+        #expect(abs(clock.time(at: at(5)) - 35.05) < 0.0001)
+    }
+
     @Test func flowPausesAndContinues() {
         var flow = FlowClock()
         #expect(flow.elapsed(at: at(0)) == 0)
