@@ -51,11 +51,11 @@ public enum LyricsMatcher {
             .min { rank($0) < rank($1) }
     }
 
-    private static func sameTitle(_ a: String, _ b: String) -> Bool {
+    static func sameTitle(_ a: String, _ b: String) -> Bool {
         normalize(strippedTitle(a)) == normalize(strippedTitle(b))
     }
 
-    private static func sameArtist(_ a: String, _ b: String) -> Bool {
+    static func sameArtist(_ a: String, _ b: String) -> Bool {
         let left = artistNames(a), right = artistNames(b)
         return left.contains { l in
             right.contains { r in

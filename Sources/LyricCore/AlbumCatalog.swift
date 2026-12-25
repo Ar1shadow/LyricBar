@@ -41,20 +41,46 @@ public struct AlbumCatalog: Sendable {
         return found
     }
 
+    /// The album that a song belongs to. Among several editions, one that has the song.
+    public func album(of track: Track) async throws(CatalogError) -> Album? {
+        let artist = track.albumArtist.isEmpty ? track.artist : track.albumArtist
+        for region in regions {
+            let exact = LyricsMatcher.normalize(track.album)
+            let editions = try await search("\(artist) \(track.album)", in: region)
+                .filter { LyricsMatcher.sameTitle($0.title, track.album) && LyricsMatcher.sameArtist($0.artist, artist) }
+            let sorted = editions.filter { LyricsMatcher.normalize($0.title) == exact } + editions.filter { LyricsMatcher.normalize($0.title) != exact }
+            var first: Album?
+            for edition in sorted.prefix(3) {
+                guard let album = try await album(edition, allowsGaps: true) else { continue }
+                if album.index(of: track) != nil { return album }
+                first = first ?? album
+            }
+            if let first { return first }
+        }
+        return nil
+    }
+
     public func album(_ summary: AlbumSummary) async throws(CatalogError) -> Album {
+        guard let album = try await album(summary, allowsGaps: false) else { throw .incomplete }
+        return album
+    }
+
+    /// nil without any songs. Gaps do no harm in a list that is only read; a missing length is 0 there.
+    private func album(_ summary: AlbumSummary, allowsGaps: Bool) async throws(CatalogError) -> Album? {
         let items = try await fetch("lookup", ["id": String(summary.id), "country": summary.country, "entity": "song", "limit": "200"])
             .filter { $0.wrapperType == "track" }
             .sorted { ($0.discNumber ?? 1, $0.trackNumber ?? 0) < ($1.discNumber ?? 1, $1.trackNumber ?? 0) }
         // Videos are no songs, but they take a number.
         for disc in Dictionary(grouping: items, by: { $0.discNumber ?? 1 }).values {
-            guard disc.map({ $0.trackNumber ?? 0 }) == Array(1...disc.count) else { throw .incomplete }
+            guard allowsGaps || disc.map({ $0.trackNumber ?? 0 }) == Array(1...disc.count) else { throw .incomplete }
         }
         var tracks: [AlbumTrack] = []
         for item in items where item.kind == "song" {
-            guard let title = item.trackName, let length = item.trackTimeMillis, length > 0 else { throw .incomplete }
+            let length = item.trackTimeMillis ?? 0
+            guard let title = item.trackName, allowsGaps || length > 0 else { throw .incomplete }
             tracks.append(AlbumTrack(title: title, artist: item.artistName ?? summary.artist, duration: Double(length) / 1000, disc: item.discNumber ?? 1))
         }
-        guard !tracks.isEmpty else { throw .incomplete }
+        guard !tracks.isEmpty else { return nil }
         return Album(id: summary.id, title: summary.title, artist: summary.artist, genre: summary.genre, year: summary.year,
                      coverURL: summary.coverURL, tracks: tracks)
     }

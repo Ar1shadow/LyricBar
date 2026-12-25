@@ -36,6 +36,8 @@ import SwiftUI
         try save(states, columns: 2, to: folder.appending(path: "states.png"))
         try writeStages(to: folder)
         try await writeControls(to: folder)
+        try await writeSongs(to: folder)
+        try writeRolling(to: folder)
         try await writePicker(to: folder)
     }
 
@@ -78,15 +80,42 @@ import SwiftUI
     /// Menus are AppKit controls, which only a window can draw.
     private static func writeControls(to directory: URL) async throws {
         let actions = StageActions(send: { _ in }, resetOffset: {}, setMotion: { _ in }, setStrength: { _ in }, setFont: { _ in }, toggleBeat: {},
-                                   setSource: { _ in }, changeRecord: {})
+                                   setSource: { _ in }, changeRecord: {}, toggleSongs: {}, findSongsAgain: {}, exit: {})
         let covers = MotionStyle.allCases.map { ($0, StageSamples.Cover(rawValue: $0.rawValue)!) } + [(.folk, .black), (.folk, .white), (.jazz, .white)]
         for (style, cover) in covers {
             let state = stage(style, StageSamples.lines(style)[1], after: "", at: 3.5, cover: StageSamples.cover(cover))
             let look = StageLook(motion: style, strength: .medium, font: .followStyle)
             let view = StageView(state: { state }, look: { look }, controls: { palette in
-                AnyView(StageControls(state: state, look: look, palette: palette, source: style == .rock ? .vinyl : .music, followsBeat: true, isDeaf: style == .dance, actions: actions).padding(.bottom, 32))
+                AnyView(StageControls(state: state, look: look, palette: palette, source: style == .rock ? .vinyl : .music, followsBeat: true, isDeaf: style == .dance,
+                                      showsSongs: false, isOpen: cover != .white || style == .folk, note: "+0.5 秒", toggle: {}, use: {}, actions: actions)
+                    .frame(maxWidth: .infinity, alignment: .trailing).padding(32))
             })
             try await saveWindow(view, to: directory.appending(path: "controls-\(cover)-\(style).png"))
+        }
+    }
+
+    /// The ball on its way from right to left.
+    private static func writeRolling(to directory: URL) throws {
+        let strip = VStack(alignment: .trailing, spacing: 16) {
+            ForEach([0, 0.1, 0.3, 0.55, 0.8, 0.95, 1], id: \.self) { progress in
+                HStack { ForEach(0..<9) { Text("Control \($0)").padding(.horizontal, 12) } }
+                    .padding(.leading, 46).frame(height: 42)
+                    .modifier(Roll(progress: progress, ink: .white, ball: Ball(isOpen: progress > 0, ink: .white, toggle: {})))
+            }
+        }
+        try save(strip.foregroundStyle(.white).padding(32).background(Color(red: 0.12, green: 0.1, blue: 0.18)), scale: 1, to: directory.appending(path: "rolling.png"))
+    }
+
+    private static func writeSongs(to directory: URL) async throws {
+        let playing = StageSamples.track(.rock).title, long = "这首歌的名字特别特别长 用来检查会不会挤到时长 and then some more words"
+        let tracks = (0..<18).map { (index: Int) -> AlbumTrack in
+            let title = index == 9 ? playing : index == 6 ? long : "Song \(index + 1)"
+            return AlbumTrack(title: title, artist: index == 8 ? "Someone Else" : "The Paper Lanterns", duration: TimeInterval(95 + index * 17))
+        }
+        let album = Album(id: 1, title: "Marmalade Afternoon", artist: "The Paper Lanterns", genre: "Rock", year: 1968, coverURL: nil, tracks: tracks)
+        let state = stage(.rock, "", after: "", at: 0, cover: StageSamples.cover(.rock)), look = StageLook(motion: .rock, strength: .medium, font: .followStyle)
+        for (name, result) in [("found", .found(album)), ("searching", .searching), ("nothing", .notFound), ("offline", .failed(.offline))] as [(String, AlbumSongs.Result)] {
+            try await saveWindow(StageView(state: { state }, look: { look }, songs: result), to: directory.appending(path: "songs-\(name).png"))
         }
     }
 

@@ -23,7 +23,7 @@ import Observation
     }
 
     public func look(for track: Track?) -> StageLook {
-        let choices = track.flatMap { Self.albumKey($0).map { albums[$0] } ?? songs[$0.key] }
+        let choices = track.flatMap { $0.albumKey.map { albums[$0] } ?? songs[$0.key] }
         return StageLook(motion: choices?.motion ?? MotionStyle(genre: track?.genre ?? ""),
                          strength: choices?.strength ?? .medium, font: choices?.font ?? .followStyle)
     }
@@ -41,17 +41,11 @@ import Observation
     }
 
     private func change(_ track: Track, _ edit: (inout Choices) -> Void) {
-        guard let key = Self.albumKey(track) else {
+        guard let key = track.albumKey else {
             edit(&songs[track.key, default: Choices()])
             return
         }
         edit(&albums[key, default: Choices()])
         if let data = try? JSONEncoder().encode(albums) { defaults.set(data, forKey: Self.defaultsKey) }
-    }
-
-    private static func albumKey(_ track: Track) -> String? {
-        guard !track.album.isEmpty else { return nil }
-        let artist = track.albumArtist.isEmpty ? track.artist : track.albumArtist
-        return [artist, track.album].map(LyricsMatcher.normalize).joined(separator: "|")
     }
 }

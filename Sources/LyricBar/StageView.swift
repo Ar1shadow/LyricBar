@@ -10,6 +10,9 @@ struct StageView: View {
     let beat: StageBeat
     /// Offered while Music plays nothing.
     let playRecord: (() -> Void)?
+    /// Shown instead of the lyrics.
+    let songs: AlbumSongs.Result?
+    let findSongsAgain: () -> Void
     /// Drawn at the bottom in the colours of the cover.
     let controls: (CoverPalette) -> AnyView
 
@@ -17,9 +20,12 @@ struct StageView: View {
 
     init(state: @escaping () -> StageState, look: @escaping () -> StageLook, isActive: @escaping () -> Bool = { true },
          playRecord: (() -> Void)? = nil, beat: StageBeat = StageBeat(),
+         songs: AlbumSongs.Result? = nil, findSongsAgain: @escaping () -> Void = {},
          controls: @escaping (CoverPalette) -> AnyView = { _ in AnyView(EmptyView()) }) {
         self.beat = beat
         self.playRecord = playRecord
+        self.songs = songs
+        self.findSongsAgain = findSongsAgain
         self.controls = controls
         self.state = state
         self.look = look
@@ -36,8 +42,18 @@ struct StageView: View {
                 HStack(spacing: size.width * 0.1) {
                     CoverColumn(art: art, track: state.track, screen: size, isMoving: look.motion == .dance && isActive && state.clock.isPlaying, beat: beat)
                         .frame(width: size.width * 0.28)
-                    LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive, beat: beat, playRecord: playRecord)
-                        .frame(width: size.width * 0.52)
+                    ZStack {
+                        if let songs {
+                            StageSongs(result: songs, track: state.track, ink: Color(art.palette.ink), screen: size, retry: findSongsAgain)
+                                .environment(\.colorScheme, art.palette.isLight ? .light : .dark)
+                                .transition(.opacity)
+                        } else {
+                            LyricColumn(state: state, look: look, palette: art.palette, screen: size, isActive: isActive, beat: beat, playRecord: playRecord)
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.3), value: songs == nil)
+                    .frame(width: size.width * 0.52)
                 }
                 .padding(.horizontal, size.width * 0.05)
             }

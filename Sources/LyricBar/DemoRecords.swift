@@ -16,6 +16,9 @@ struct DemoRecords: HTTPFetching, LyricsProviding {
                songs: [("河岸的风", 24), ("没有歌词的歌", 18), ("夏天的海", 22)]),
         Record(id: 3, title: "Midnight, Slowly", artist: "Example Trio", year: 1959, genre: "Jazz", cover: .jazz,
                songs: [("Midnight, Slowly", 30), ("Blue Umbrella", 24)]),
+        // The albums of the songs in `DemoPlayer`. One is missing, to show what happens then.
+        Record(id: 4, title: "示例", artist: "示例歌手", year: 2020, genre: "Pop", cover: .folk, songs: [("河岸的风", 42), ("没有歌词的歌", 8), ("灯火", 180)]),
+        Record(id: 5, title: "Example", artist: "Example Singer", year: 1994, genre: "Rock", cover: .rock, songs: [("Little Longer", 18), ("Paper Boats", 205)]),
     ]
 
     @MainActor static func defaults() -> UserDefaults {

@@ -37,6 +37,12 @@ public struct Album: Equatable, Codable, Identifiable, Sendable {
         let track = tracks[index]
         return Track(title: track.title, artist: track.artist, album: title, duration: track.duration, albumArtist: artist, genre: genre)
     }
+
+    /// Titles can appear twice on an album, so the length decides between them.
+    public func index(of track: Track) -> Int? {
+        tracks.indices.filter { LyricsMatcher.sameTitle(tracks[$0].title, track.title) }
+            .min { abs(tracks[$0].duration - track.duration) < abs(tracks[$1].duration - track.duration) }
+    }
 }
 
 /// An album in a list of search results, without its songs.

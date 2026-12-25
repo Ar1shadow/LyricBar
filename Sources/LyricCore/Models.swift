@@ -25,6 +25,12 @@ public struct Track: Equatable, Sendable {
             && abs(duration - other.duration) < 0.01
     }
 
+    /// Tells albums apart. nil for a song without one.
+    var albumKey: String? {
+        guard !album.isEmpty else { return nil }
+        return [albumArtist.isEmpty ? artist : albumArtist, album].map(LyricsMatcher.normalize).joined(separator: "|")
+    }
+
     /// Announcements and scripts do not always know the same details.
     func updated(from other: Track) -> Track {
         Track(title: title, artist: artist, album: album, duration: duration,

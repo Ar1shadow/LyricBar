@@ -12,9 +12,13 @@ struct StageActions {
     let toggleBeat: () -> Void
     let setSource: @MainActor @Sendable (StageSource) -> Void
     let changeRecord: () -> Void
+    let toggleSongs: () -> Void
+    let findSongsAgain: () -> Void
+    /// Leaves full screen from wherever the user is.
+    let exit: () -> Void
 }
 
-/// The full-screen picture with a control bar that comes and goes with the pointer.
+/// The full-screen picture with a control bar that is a small ball until it is clicked.
 struct StageScreen: View {
     let state: () -> StageState
     let look: () -> StageLook
@@ -22,11 +26,14 @@ struct StageScreen: View {
     let source: () -> StageSource
     let isPicking: () -> Bool
     let suggestsRestart: () -> Bool
+    /// nil while the lyrics are shown.
+    let songs: () -> AlbumSongs.Result?
     let beats: MusicBeats
     let browser: RecordBrowser
     let actions: StageActions
 
     @State private var pointer = PointerActivity()
+    @State private var bar = BarActivity()
 
     var body: some View {
         let isPicking = isPicking()
@@ -45,30 +52,36 @@ struct StageScreen: View {
     }
 
     private var stage: some View {
-        let state = state(), source = source()
+        let state = state(), source = source(), songs = songs()
         return StageView(state: self.state, look: look, isActive: isActive, playRecord: { actions.setSource(.vinyl) },
-                  beat: StageBeat(pulse: { [beats] in beats.follower.pulse(at: $0) }, light: { [beats] in beats.follower.light(at: $0) })) { palette in
-            AnyView(VStack(spacing: 14) {
+                  beat: StageBeat(pulse: { [beats] in beats.follower.pulse(at: $0) }, light: { [beats] in beats.follower.light(at: $0) }),
+                  songs: songs, findSongsAgain: actions.findSongsAgain) { palette in
+            AnyView(ZStack(alignment: .bottom) {
                 if suggestsRestart(), pointer.isRecent || !state.clock.isPlaying {
                     Text("刚翻面? 唱针落下时按 P").font(.system(size: 15, weight: .medium)).foregroundStyle(Color(palette.ink))
+                        .frame(maxWidth: .infinity).padding(.bottom, bar.isOpen ? RollingBar<EmptyView>.height + 14 : 12)
                 }
-                StageControls(state: state, look: look(), palette: palette, source: source, followsBeat: beats.isOn, isDeaf: beats.isDeaf, actions: actions)
-                    .opacity(pointer.isRecent ? 1 : 0)
-                    .allowsHitTesting(pointer.isRecent)
+                StageControls(state: state, look: look(), palette: palette, source: source, followsBeat: beats.isOn, isDeaf: beats.isDeaf,
+                              showsSongs: songs != nil, isOpen: bar.isOpen, note: bar.note, toggle: { bar.toggle() }, use: { bar.use() }, actions: actions)
+                    .onContinuousHover(coordinateSpace: .global) { phase in
+                        if case .active(let location) = phase { bar.pointed(at: location) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(.bottom, 32)
+            .padding(32)
             .animation(.easeOut(duration: pointer.isRecent ? 0.25 : 0.6), value: pointer.isRecent))
         }
             .contentShape(.rect)
+            .onTapGesture { bar.close() }
             .onContinuousHover(coordinateSpace: .global) { phase in
                 if case .active(let location) = phase { pointer.moved(to: location) }
             }
             // The arrow keys would otherwise change the offset without a trace.
             .onChange(of: SongOffset(song: state.track?.key, offset: state.offset)) { old, new in
-                if old.song == new.song { pointer.show() }
+                if old.song == new.song { bar.show(offset: new.offset) }
             }
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in pointer.menuOpened() }
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in pointer.menuClosed() }
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in pointer.menuOpened(); bar.menuOpened() }
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in pointer.menuClosed(); bar.menuClosed() }
     }
 }
 
@@ -120,6 +133,56 @@ private struct SongOffset: Equatable {
     }
 }
 
+/// Opens the control bar on a click, and closes it when it was not used for a while.
+@MainActor @Observable private final class BarActivity {
+    var isOpen: Bool { bar.isOpen }
+    /// Shown next to the ball for a moment.
+    private(set) var note: String?
+    private var bar = StageBar()
+    @ObservationIgnored private var location: CGPoint?
+    @ObservationIgnored private var closing: Task<Void, Never>?
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
+
+    func toggle() { change { $0.toggle(now: Date()) } }
+    func close() { change { $0.close() } }
+    func menuOpened() { change { $0.menuOpened() } }
+    func menuClosed() { change { $0.menuClosed(now: Date()) } }
+
+    func use() {
+        guard isOpen else { return }
+        change { $0.use(now: Date()) }
+    }
+
+    /// Also called without any movement, when something under the pointer changes.
+    func pointed(at location: CGPoint) {
+        guard location != self.location else { return }
+        self.location = location
+        use()
+    }
+
+    func show(offset: TimeInterval) {
+        use()
+        note = offsetText(offset)
+        forgetting?.cancel()
+        forgetting = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { note = nil }
+        }
+    }
+
+    private func change(_ edit: (inout StageBar) -> Void) {
+        edit(&bar)
+        closing?.cancel()
+        guard let closesAt = bar.closesAt else { return }
+        closing = Task {
+            try? await Task.sleep(for: .seconds(closesAt.timeIntervalSinceNow))
+            if !Task.isCancelled { bar.close() }
+        }
+    }
+}
+
+private func offsetText(_ offset: TimeInterval) -> String { offset == 0 ? "0 秒" : String(format: "%+.1f 秒", offset) }
+
 struct StageControls: View {
     let state: StageState
     let look: StageLook
@@ -127,24 +190,37 @@ struct StageControls: View {
     let source: StageSource
     let followsBeat: Bool
     let isDeaf: Bool
+    let showsSongs: Bool
+    let isOpen: Bool
+    /// Shown next to the ball while the bar is closed.
+    var note: String? = nil
+    let toggle: () -> Void
+    let use: () -> Void
     let actions: StageActions
 
     private var ink: Color { Color(palette.ink) }
 
     var body: some View {
-        VStack(spacing: 10) {
-            if source == .music, look.motion == .dance, followsBeat, isDeaf {
+        VStack(alignment: .trailing, spacing: 10) {
+            if isOpen, source == .music, look.motion == .dance, followsBeat, isDeaf {
                 HStack(spacing: 4) {
                     Text("听不到声音, 可能没有允许录制").font(.system(size: 13)).padding(.leading, 12)
                     Button("打开系统设置") { NSWorkspace.shared.open(Self.audioSettings) }
                 }
                 .foregroundStyle(ink)
-                .buttonStyle(StageButtonStyle(ink: ink))
+                .buttonStyle(StageButtonStyle(ink: ink, onPress: use))
                 .padding(5)
                 .background(ink.opacity(0.07), in: .capsule)
+                .transition(.opacity)
             }
-            bar
+            bar.overlay(alignment: .trailing) {
+                if let note, !isOpen {
+                    Text(note).monospacedDigit().font(.system(size: 13, weight: .medium)).foregroundStyle(ink.opacity(0.8))
+                        .padding(.trailing, RollingBar<EmptyView>.height + 12).transition(.opacity)
+                }
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: note)
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .fixedSize()
     }
@@ -152,6 +228,13 @@ struct StageControls: View {
     private static let audioSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
 
     private var bar: some View {
+        RollingBar(isOpen: isOpen, ink: ink, toggle: toggle) { controls }
+            // A click between two buttons does not count as a click on the picture.
+            .contentShape(.capsule)
+            .onTapGesture(perform: use)
+    }
+
+    private var controls: some View {
         HStack(spacing: 4) {
             choice("来源", source, StageSource.allCases, \.title, actions.setSource)
             if source == .vinyl { Button("换唱片", action: actions.changeRecord) }
@@ -190,16 +273,16 @@ struct StageControls: View {
                 }
             }
             .disabled(state.track == nil)
+            Button(action: actions.toggleSongs) { Image(systemName: showsSongs ? "quote.bubble" : "list.bullet") }
+                .accessibilityLabel(showsSongs ? "看歌词" : "看专辑曲目").help(showsSongs ? "看歌词" : "看专辑曲目")
+                .disabled(!state.canShowSongs)
             divider
-            button("xmark", "退出全屏歌词", .close)
+            Button(action: actions.exit) { Image(systemName: "xmark") }.accessibilityLabel("退出全屏歌词").help("退出全屏歌词")
         }
-        .buttonStyle(StageButtonStyle(ink: ink))
-        .padding(5)
-        // Only a hint of a bar, in the colour of the lyrics, so that it belongs to the picture.
-        .background(ink.opacity(0.07), in: .capsule)
+        .buttonStyle(StageButtonStyle(ink: ink, onPress: use))
     }
 
-    private var offsetText: String { state.offset == 0 ? "0 秒" : String(format: "%+.1f 秒", state.offset) }
+    private var offsetText: String { LyricBar.offsetText(state.offset) }
 
     private var divider: some View { Rectangle().fill(ink.opacity(0.15)).frame(width: 1, height: 16).padding(.horizontal, 4) }
 
@@ -231,6 +314,7 @@ struct StageControls: View {
 
 private struct StageButtonStyle: ButtonStyle {
     let ink: Color
+    let onPress: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
@@ -244,7 +328,13 @@ private struct StageButtonStyle: ButtonStyle {
             .background(ink.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.22 : isHovered ? 0.12 : 0), in: .capsule)
             .contentShape(.capsule)
             .onHover { isHovered = $0 }
+            .onChange(of: configuration.isPressed) { if configuration.isPressed { onPress() } }
     }
+}
+
+extension StageState {
+    /// Otherwise the picture says what to do with the record, or that nothing plays.
+    var canShowSongs: Bool { track != nil && (status == .lyrics || status == .titleOnly) }
 }
 
 private extension MotionStyle {

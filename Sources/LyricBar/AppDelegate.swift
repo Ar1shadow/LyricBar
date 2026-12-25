@@ -41,7 +41,8 @@ import LyricCore
             guard let url = album.coverURL else { return nil }
             return await catalog.cover(url, side: 1000)
         }
-        stage = StageController(model: model, vinyl: vinyl, browser: RecordBrowser(vinyl: vinyl, catalog: catalog, shelf: shelf))
+        stage = StageController(model: model, vinyl: vinyl, browser: RecordBrowser(vinyl: vinyl, catalog: catalog, shelf: shelf),
+                                songs: AlbumSongs(catalog: catalog))
         let style = UserDefaults.standard.string(forKey: Self.styleKey).flatMap(LyricStyle.init) ?? .standard
         presentation = IslandPresentation(style: style)
     }
