@@ -20,14 +20,16 @@ public enum LyricsMatcher {
         return letters.isEmpty ? simplified.filter { !$0.isWhitespace } : letters
     }
 
-    /// Drops "feat." and "Remastered" suffixes only. Live, Acoustic, Remix and the like name another recording.
+    /// Drops "feat.", "Remastered" and "2019 Mix" suffixes only. Live, Acoustic, Remix and the like name another recording.
     public static func strippedTitle(_ title: String) -> String {
         let remaster = #"(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster(?:ed)?(?:\s+version)?(?:\s+\d{4})?"#
+        // A new mix of the old tapes, as opposed to a "Club Mix".
+        let edition = "(?:" + remaster + #"|\d{4}\s+(?:stereo\s+)?mix)"#
         let patterns = [
             #"\s*[(\[](?:feat|ft)\b[^)\]]*[)\]]"#,
             #"\s+(?:feat|ft)\b\.?\s.*$"#,
-            #"\s*[(\[]"# + remaster + #"[)\]]"#,
-            #"\s+-\s+"# + remaster + "$",
+            #"\s*[(\[]"# + edition + #"[)\]]"#,
+            #"\s+-\s+"# + edition + "$",
         ]
         return patterns.reduce(title) {
             $0.replacingOccurrences(of: $1, with: "", options: [.regularExpression, .caseInsensitive])

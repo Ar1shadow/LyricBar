@@ -25,6 +25,7 @@ import Testing
     @Test(arguments: [
         ("Song (feat. A)", "Song"), ("Song [ft. A]", "Song"), ("Song feat. A", "Song"),
         ("Song - Remastered 2011", "Song"), ("Song - 2011 Remaster", "Song"), ("Song (2011 Remaster)", "Song"),
+        ("Song (2019 Mix)", "Song"), ("Song - 2019 Mix", "Song"), ("Song (Club Mix)", "Song (Club Mix)"), ("Song (2019 Club Mix)", "Song (2019 Club Mix)"),
         ("Song (Live)", "Song (Live)"), ("Song - Acoustic", "Song - Acoustic"), ("Song (Remix)", "Song (Remix)"),
         ("Song - Live / Remastered 2011", "Song - Live / Remastered 2011"), ("Defeat", "Defeat"),
     ])
