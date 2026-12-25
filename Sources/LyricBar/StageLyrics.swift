@@ -91,53 +91,43 @@ struct StageLineView: View {
     /// How far a word has appeared and left.
     let progress: (Int) -> (enter: Double, leave: Double)
 
-    /// Words fly out of their line, and everything outside the canvas is cut off.
-    private var margin: CGFloat { line.fontSize * 3 }
-
-    // One canvas for the line. A view for each word would be laid out again sixty times a second.
     var body: some View {
-        Canvas { context, _ in
-            context.translateBy(x: margin, y: margin)
-            for index in line.words.indices {
+        ZStack(alignment: .topLeading) {
+            ForEach(line.words.indices, id: \.self) { index in
                 let (enter, leave) = progress(index)
                 if enter > 0, leave < 1 {
-                    draw(line.words[index], motion.pose(word: index, enter: enter, leave: leave, time: time, beat: beat), in: context)
+                    word(line.words[index], motion.pose(word: index, enter: enter, leave: leave, time: time, beat: beat))
                 }
             }
         }
-        .padding(-margin)
-        .frame(width: line.size.width, height: line.size.height)
+        .frame(width: line.size.width, height: line.size.height, alignment: .topLeading)
         .rotationEffect(.degrees(motion.lineRotation(at: time)), anchor: .bottomLeading)
     }
 
-    private func draw(_ word: StageLine.Word, _ pose: WordPose, in context: GraphicsContext) {
-        guard pose.opacity > 0 else { return }
-        let em = line.fontSize, box = CGRect(origin: .zero, size: word.size)
-        var context = context
+    private func word(_ word: StageLine.Word, _ pose: WordPose) -> some View {
+        let em = line.fontSize
         // Whole screen pixels keep a pixel font sharp, and nobody sees the difference for others.
         let y = (pose.y * em * displayScale).rounded() / displayScale
-        context.translateBy(x: word.origin.x + pose.x * em + box.midX, y: word.origin.y + y + box.midY)
-        context.rotate(by: .degrees(pose.rotation))
-        context.scaleBy(x: pose.scale, y: pose.scale)
-        context.translateBy(x: -box.midX, y: -box.midY)
-        context.opacity = pose.opacity
-        if pose.blur > 0 { context.addFilter(.blur(radius: pose.blur * em)) }
+        return ZStack {
+            if pose.misprint > 0 {
+                image(word, Color(palette.blobs[0].mixed(with: .white, 0.3))).offset(x: pose.misprint * em, y: 0.04 * em)
+                image(word, Color(palette.blobs[2].mixed(with: .white, 0.3))).offset(x: (0.045 - pose.misprint) * 1.2 * em, y: (0.045 - pose.misprint) * 0.26 * em)
+            }
+            image(word, Color(palette.ink))
+        }
         // The picture has a margin wide enough for the coloured layers.
-        if pose.reveal < 1 { context.clip(to: Path(CGRect(x: 0, y: 0, width: box.width * pose.reveal, height: box.height))) }
+        .mask { Rectangle().scaleEffect(x: pose.reveal, anchor: .leading) }
+        .blur(radius: pose.blur * em)
+        .scaleEffect(pose.scale)
+        .rotationEffect(.degrees(pose.rotation))
+        .opacity(pose.opacity)
+        .offset(x: word.origin.x + pose.x * em, y: word.origin.y + y)
+    }
 
-        let picture = Image(decorative: word.image, scale: displayScale)
-        func layer(_ context: inout GraphicsContext, _ color: Color, x: CGFloat = 0, y: CGFloat = 0) {
-            var image = context.resolve(picture.renderingMode(word.isColored ? .original : .template))
-            image.shading = .color(color)
-            context.draw(image, in: box.offsetBy(dx: x, dy: y))
-        }
-        guard pose.misprint > 0 else { return layer(&context, Color(palette.ink)) }
-        // Fades as one picture, so that the layers do not shine through each other.
-        context.drawLayer { context in
-            layer(&context, Color(palette.blobs[0].mixed(with: .white, 0.3)), x: pose.misprint * em, y: 0.04 * em)
-            layer(&context, Color(palette.blobs[2].mixed(with: .white, 0.3)), x: (0.045 - pose.misprint) * 1.2 * em, y: (0.045 - pose.misprint) * 0.26 * em)
-            layer(&context, Color(palette.ink))
-        }
+    private func image(_ word: StageLine.Word, _ color: Color) -> some View {
+        Image(decorative: word.image, scale: displayScale)
+            .renderingMode(word.isColored ? .original : .template)
+            .foregroundStyle(color)
     }
 }
 
